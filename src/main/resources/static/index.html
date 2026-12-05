@@ -72,6 +72,13 @@
       padding: 8px; text-align: center; border-top: 1px solid #f0ead9;
     }
     #logout:hover { color: #6b5d49; }
+    /* 听写模式入口（v0.6 起）：娃档建好后从对话页一键跳过去 */
+    #dictation {
+      display: block; text-align: center; padding: 8px; font-size: 13px;
+      color: #6b8e4e; background: #fff; border: 1px solid #9db87f;
+      border-radius: 8px; text-decoration: none;
+    }
+    #dictation:hover { background: #f0f4e8; }
     /* 右侧：聊天主区 */
     .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     header { text-align: center; margin-bottom: 16px; }
@@ -124,6 +131,7 @@
       .windows { flex-direction: row; gap: 4px; margin: 0; align-items: center; }
       .window { flex-shrink: 0; max-width: 140px; }
       #logout { border-top: none; flex-shrink: 0; }
+      #dictation { flex-shrink: 0; }
     }
   </style>
 </head>
@@ -140,6 +148,7 @@
       </div>
     </div>
     <nav id="tree"></nav>
+    <a id="dictation" href="/dictation.html">听写模式</a>
     <button id="logout" type="button">退出登录</button>
   </aside>
   <main class="main">

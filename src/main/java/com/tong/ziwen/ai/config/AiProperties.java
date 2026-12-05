@@ -46,6 +46,18 @@ public class AiProperties {
     @Valid
     private Tool tool = new Tool();
 
+    /**
+     * 视觉模型配置（v0.6 起，可整体留空：留空即关闭词表照片识别，
+     * 家长手动输入词表）。
+     */
+    private Vision vision = new Vision();
+
+    /**
+     * 听写模式配置（v0.6 起）。
+     */
+    @Valid
+    private Dictation dictation = new Dictation();
+
     /** 对话模型连接与采样参数（base-url 指向任意 OpenAI 兼容端点）。 */
     @Data
     public static class Chat {
@@ -152,5 +164,39 @@ public class AiProperties {
 
         /** 框架层兜底（AiServices 的 maxToolCallingRoundTrips）：单轮中带工具调用的回复轮数超过该值即抛出异常，终止本轮。 */
         private int maxRoundTrips = 10;
+    }
+
+    /**
+     * 视觉模型连接参数（v0.6 起）：OpenAI 兼容的 {@code /chat/completions}
+     * 多模态端点——模型能力的第三份配置，又一个"地址一换就是另一家"的例子。
+     *
+     * <p>三项地址/密钥/模型全非空才算启用；留空不报错，词表照片识别
+     * 返回空列表，家长手动输入。</p>
+     */
+    @Data
+    public static class Vision {
+        /** 端点地址，如 https://dashscope.aliyuncs.com/compatible-mode/v1（通义 qwen-vl）。 */
+        private String baseUrl = "";
+
+        /** 提供方的 API key。与 embedding 同在通义也要单配：能力各自的账各算各的。 */
+        private String apiKey = "";
+
+        /**
+         * 模型名，须带视觉能力。
+         */
+        private String modelName = "";
+    }
+
+    /** 听写模式配置（v0.6 起）。 */
+    @Data
+    public static class Dictation {
+        /** 听写状态（Redis）key 前缀，完整 key = 前缀 + parentId:childId。 */
+        private String keyPrefix = "ziwen:dictation:";
+
+        /**
+         * 听写状态存活时间：每次保存刷新（滑动续期），没写完的一场隔天也能接着写。
+         */
+        @DurationUnit(ChronoUnit.DAYS)
+        private Duration stateTtl = Duration.ofDays(7);
     }
 }

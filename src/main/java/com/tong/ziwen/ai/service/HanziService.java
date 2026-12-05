@@ -66,4 +66,13 @@ public class HanziService {
                         : null);
         return Optional.ofNullable(range);
     }
+
+    /**
+     * 已录入生字的课序全表（去重、升序）。听写选课的数据源（v0.6 起）：
+     * 只列真录过的课，没录的课根本不出现，比"1~N 连续给一排"诚实。
+     */
+    public List<Integer> listLessons() {
+        return jdbcTemplate.queryForList(
+                "SELECT DISTINCT lesson_no FROM hanzi_entry ORDER BY lesson_no", Integer.class);
+    }
 }

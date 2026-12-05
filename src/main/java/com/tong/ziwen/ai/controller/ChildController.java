@@ -17,6 +17,7 @@ import com.tong.ziwen.ai.dto.ChatWindow;
 import com.tong.ziwen.ai.dto.ChildCreateRequest;
 import com.tong.ziwen.ai.dto.ChildProfile;
 import com.tong.ziwen.ai.service.UserService;
+import com.tong.ziwen.ai.store.DictationStateStore;
 import com.tong.ziwen.ai.tool.ToolCallLimiter;
 import dev.langchain4j.store.memory.chat.ChatMemoryStore;
 import jakarta.validation.Valid;
@@ -27,7 +28,7 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>家长 id 全部取自 {@code @RequestAttribute}——登录校验拦截器放进来的，
  * 与请求参数无关。删娃、删窗口的跨存储清理编排在本类：SQLite 删行、
- * Redis 删记忆。</p>
+ * Redis 删记忆与听写状态。</p>
  */
 @RestController
 @RequestMapping("/api/children")
@@ -37,6 +38,7 @@ public class ChildController {
     private final UserService userService;
     private final ChatMemoryStore chatMemoryStore;
     private final ToolCallLimiter toolCallLimiter;
+    private final DictationStateStore dictationStateStore;
 
     /** 列出当前家长名下的娃，登录后第一件事就是它。 */
     @GetMapping
@@ -103,6 +105,9 @@ public class ChildController {
             chatMemoryStore.deleteMessages(sessionId);
             toolCallLimiter.reset(sessionId);
         }
+        // 听写状态也按娃落键（parentId:childId），一并清掉——
+        // 删了娃还留着写了一半的听写，恢复入口只会报"没有这个娃"
+        dictationStateStore.delete(parentId, childId);
         return Response.ok(null);
     }
 }

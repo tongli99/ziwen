@@ -208,8 +208,10 @@ public class UserService {
         return jdbcTemplate.queryForList(FIND_WINDOW_IDS_BY_CHILD, Long.class, childId);
     }
 
-    /** 娃归属校验：找不到与不属于当前家长都回同一句"没有这个娃"，不泄露娃的存在性。 */
-    private void requireOwnedChild(long parentId, long childId) {
+    /**
+     * 娃归属校验：找不到与不属于当前家长都回同一句"没有这个娃"，不泄露娃的存在
+     */
+    public void requireOwnedChild(long parentId, long childId) {
         ChildRow childRow = findChildRow(childId)
                 .orElseThrow(() -> new BizException("没有这个娃"));
         if (childRow.parentId() != parentId) {

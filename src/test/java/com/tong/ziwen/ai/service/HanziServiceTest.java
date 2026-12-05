@@ -82,4 +82,10 @@ class HanziServiceTest {
         assertThat(range).isPresent();
         assertThat(range.get()).containsExactly(1, 4);
     }
+
+    @Test
+    void listLessonsReturnsOnlyRecordedOnes() {
+        // 听写选课的数据源：只列真录过的课，去重升序，没录的课不出现
+        assertThat(hanziService.listLessons()).containsExactly(1, 2, 3, 4);
+    }
 }

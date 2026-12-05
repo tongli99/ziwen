@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.tong.ziwen.ai.controller.ChildController;
 import com.tong.ziwen.ai.dto.ChildProfile;
 import com.tong.ziwen.ai.service.UserService;
+import com.tong.ziwen.ai.store.DictationStateStore;
 import com.tong.ziwen.ai.tool.ToolCallLimiter;
 import com.tong.ziwen.auth.controller.AuthController;
 import com.tong.ziwen.auth.model.ParentAccount;
@@ -49,7 +50,13 @@ class AuthInterceptorTest {
     @Autowired
     private MockMvc mockMvc;
 
-    /** 拦截器与两个 controller 的依赖全部换成替身：本类测边界，不测它们。 */
+    /**
+     * 拦截器与两个 controller 的依赖全部换成替身：本类测边界，不测它们。
+     *
+     * <p>controller 新增构造器依赖时这里必须同步补替身：@WebMvcTest 切片
+     * 只装列出的 controller，不扫 service 层——依赖缺 bean 不会在编译期报错，
+     * 只在测试启动加载上下文时整片失败（NoSuchBeanDefinition）。</p>
+     */
     @MockitoBean
     private TokenService tokenService;
     @MockitoBean
@@ -60,6 +67,8 @@ class AuthInterceptorTest {
     private ChatMemoryStore chatMemoryStore;
     @MockitoBean
     private ToolCallLimiter toolCallLimiter;
+    @MockitoBean
+    private DictationStateStore dictationStateStore;
 
     @Test
     void protectedApiRejectsMissingToken() throws Exception {

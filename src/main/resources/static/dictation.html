@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>字问 · 听写模式</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f7f4ee; min-height: 100vh; padding: 24px 16px;
+      display: flex; justify-content: center;
+    }
+    .wrap { width: 100%; max-width: 560px; }
+    header { margin-bottom: 16px; }
+    .back { font-size: 13px; color: #9a8f80; text-decoration: none; }
+    .back:hover { color: #6b8e4e; }
+    h1 { font-size: 22px; color: #4a3b2a; margin-top: 8px; }
+    header p { font-size: 13px; color: #9a8f80; margin-top: 4px; }
+    .card {
+      background: #fff; border-radius: 12px; padding: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.06); margin-bottom: 12px;
+    }
+    .card h2 { font-size: 16px; color: #4a3b2a; margin-bottom: 12px; }
+    .tip { font-size: 13px; color: #b0a695; line-height: 1.7; }
+    label { display: block; font-size: 13px; color: #6b5d49; margin: 10px 0 6px; }
+    select {
+      width: 100%; padding: 10px; border: 1px solid #ddd2c2; border-radius: 8px;
+      font-size: 14px; background: #fff; outline: none;
+    }
+    select:focus { border-color: #b5a488; }
+    .lessons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+    .lesson {
+      padding: 8px 14px; border: 1px solid #ddd2c2; border-radius: 8px;
+      background: #fff; font-size: 14px; color: #6b5d49; cursor: pointer;
+    }
+    .lesson.active { border-color: #6b8e4e; color: #3d5226; background: #e8f0de; font-weight: 600; }
+    button.primary {
+      width: 100%; margin-top: 16px; padding: 12px; border: none; border-radius: 10px;
+      background: #6b8e4e; color: #fff; font-size: 15px; cursor: pointer;
+    }
+    button.primary:disabled { background: #b8c4ab; cursor: not-allowed; }
+    button.ghost {
+      width: 100%; margin-top: 8px; padding: 10px; border: 1px solid #9db87f;
+      border-radius: 10px; background: #fff; color: #6b8e4e; font-size: 14px; cursor: pointer;
+    }
+    button.ghost:hover { background: #f0f4e8; }
+    textarea {
+      width: 100%; min-height: 110px; padding: 10px; border: 1px solid #ddd2c2;
+      border-radius: 8px; font-size: 16px; outline: none; background: #fff; resize: vertical;
+    }
+    textarea:focus { border-color: #b5a488; }
+    .divider { border: none; border-top: 1px dashed #e5dcc9; margin: 18px 0; }
+    /* 确认框下的词表预览：认出什么就听写什么，拼音跟着词走 */
+    .preview { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .preview span { padding: 4px 10px; background: #f4efe4; border-radius: 8px; font-size: 14px; color: #4a3b2a; }
+    .preview em { font-style: normal; font-size: 12px; color: #9a8f80; margin-left: 6px; }
+    /* 报词进行中 */
+    .progress { font-size: 13px; color: #9a8f80; margin-bottom: 12px; }
+    .progress-bar {
+      height: 6px; background: #f0ead9; border-radius: 3px; margin-bottom: 20px; overflow: hidden;
+    }
+    .progress-bar i { display: block; height: 100%; background: #9db87f; border-radius: 3px; }
+    .word-area { text-align: center; padding: 8px 0 16px; }
+    .pinyin { font-size: 40px; color: #3d5226; font-weight: 600; letter-spacing: 2px; min-height: 52px; }
+    .pinyin.none { font-size: 15px; color: #b0a695; font-weight: 400; }
+    /* 每词倒计时：一根从满到空的细条，比数字安静 */
+    .countdown { height: 4px; max-width: 220px; margin: 0 auto; background: #f0ead9; border-radius: 2px; overflow: hidden; }
+    .countdown i { display: block; height: 100%; width: 100%; background: #c9b998; border-radius: 2px; }
+    .pace-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; }
+    .pace-row select { width: auto; padding: 6px 10px; }
+    .pace-label { font-size: 13px; color: #6b5d49; }
+    /* 答案页：报完才放出的全部词和拼音 */
+    .answers { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 6px; }
+    .answer { min-width: 84px; padding: 10px 8px; border: 1px solid #e5dcc9; border-radius: 10px; background: #fdfbf6; text-align: center; }
+    .answer b { display: block; font-size: 22px; color: #4a3b2a; }
+    .answer em { display: block; font-style: normal; font-size: 12px; color: #9a8f80; margin-top: 4px; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="/">← 回聊天</a>
+    <h1>听写模式</h1>
+    <p>选一份词表开考，到点自动报词，娃在纸上写</p>
+  </header>
+
+  <!-- 入口：选娃 + 两种开场（按课听字 / 家长词表） -->
+  <section id="setupCard" class="card" hidden>
+    <label for="childPicker">哪个娃</label>
+    <select id="childPicker"></select>
+
+    <hr class="divider">
+    <h2>方式一：听写词表</h2>
+    <p class="tip">听写词表，粘贴进来；是照片就拍一张，连拼音一起认，认出来后可以改。</p>
+    <textarea id="wordListInput" placeholder="把听写的词语贴在这里，空格或换行隔开&#10;例如：太阳 天空 冬天 花朵"></textarea>
+    <div id="wordPreview" class="preview"></div>
+    <button id="scanWordList" class="ghost" type="button">拍照识别词表</button>
+    <input type="file" id="wordListPhoto" accept="image/*" capture="environment" hidden>
+    <button id="startCustom" class="primary" type="button" disabled>按这份词表听写</button>
+
+    <hr class="divider">
+    <h2>方式二：按课听字（生字表）</h2>
+    <p class="tip">听写生字表里录过的课——预习、复习用。</p>
+    <div id="lessons" class="lessons"></div>
+    <button id="startByLesson" class="primary" type="button" disabled>按这课听写</button>
+  </section>
+
+  <!-- 报词：拼音大字 + 倒计时自动推进；报完切答案页 -->
+  <section id="playCard" class="card" hidden>
+    <div class="progress" id="progress"></div>
+    <div class="progress-bar"><i id="progressFill"></i></div>
+
+    <div id="playBody">
+      <div class="word-area">
+        <div class="pinyin" id="pinyin"></div>
+        <div class="countdown"><i id="countdownFill"></i></div>
+      </div>
+      <p class="tip" style="text-align:center">娃在纸上写，到点自动报下一个</p>
+      <div class="pace-row">
+        <span class="pace-label">每词间隔</span>
+        <!-- 选项由脚本按 4~15 秒逐秒生成，不在这里写死一串 -->
+        <select id="interval"></select>
+      </div>
+      <!-- 中途放弃：没有答案页可对，点了先确认 -->
+      <button id="abortSession" class="ghost" type="button">中途结束</button>
+    </div>
+
+    <div id="finishBody" hidden>
+      <h2>听写完毕</h2>
+      <p class="tip">娃把本子拿来，对着这一份对答案。</p>
+      <div id="answerList" class="answers"></div>
+      <button id="replay" class="primary" type="button">重新听一遍</button>
+      <button id="endSession" class="ghost" type="button">结束这场</button>
+    </div>
+  </section>
+</div>
+
+<script>
+  const setupCard = document.getElementById('setupCard');
+  const childPicker = document.getElementById('childPicker');
+  const lessonsBox = document.getElementById('lessons');
+  const startByLessonButton = document.getElementById('startByLesson');
+  const wordListInput = document.getElementById('wordListInput');
+  const wordPreviewBox = document.getElementById('wordPreview');
+  const scanWordListButton = document.getElementById('scanWordList');
+  const wordListPhotoInput = document.getElementById('wordListPhoto');
+  const startCustomButton = document.getElementById('startCustom');
+  const playCard = document.getElementById('playCard');
+  const playBody = document.getElementById('playBody');
+  const finishBody = document.getElementById('finishBody');
+  const progressText = document.getElementById('progress');
+  const progressFill = document.getElementById('progressFill');
+  const pinyinBox = document.getElementById('pinyin');
+  const countdownFill = document.getElementById('countdownFill');
+  const intervalSelect = document.getElementById('interval');
+  const answerListBox = document.getElementById('answerList');
+  const replayButton = document.getElementById('replay');
+  const endSessionButton = document.getElementById('endSession');
+  const abortSessionButton = document.getElementById('abortSession');
+
+  // ===== 应用状态：一切以服务端 view 为准，页面刷新后从它恢复 =====
+  let children = [];
+  let selectedChildId = null;
+  let lessons = [];
+  let selectedLesson = null;
+  let state = null;            // 服务端最新 DictationView
+  let sessionConfirmed = false;
+  let pinyinByWord = {};       // 拍照识别带出的拼音：词 → 拼音，改词后按词文本重新配
+  let playTimer = null;        // 报词倒计时：到点自动报下一个
+  const token = localStorage.getItem('ziwen-token');
+
+  // ===== API 封装：与聊天页同一套约定（401 回登录页、业务错误抛文案） =====
+  async function api(path, options) {
+    const response = await fetch(path, {
+      ...options,
+      headers: { Authorization: 'Bearer ' + token, ...(options && options.headers) }
+    });
+    if (response.status === 401) {
+      toLogin(sessionConfirmed ? '登录过期了，请重新登录' : '');
+      throw new Error('请先登录');
+    }
+    const body = await response.json();
+    if (body.code !== 0) throw new Error(body.message);
+    return body.data;
+  }
+
+  function jsonPost(path, payload) {
+    return api(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  }
+
+  function toLogin(tip) {
+    location.href = '/login.html' + (tip ? '?msg=' + encodeURIComponent(tip) : '');
+  }
+
+  // ===== 选娃 / 选课 =====
+  function renderLessons() {
+    lessonsBox.innerHTML = '';
+    if (lessons.length === 0) {
+      lessonsBox.innerHTML = '<span class="tip">生字表还没录数据，先回去补几课</span>';
+      return;
+    }
+    for (const lessonNo of lessons) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'lesson' + (lessonNo === selectedLesson ? ' active' : '');
+      button.textContent = '第' + lessonNo + '课';
+      button.addEventListener('click', () => {
+        selectedLesson = lessonNo;
+        renderLessons();
+        startByLessonButton.disabled = false;
+      });
+      lessonsBox.appendChild(button);
+    }
+  }
+
+  childPicker.addEventListener('change', async () => {
+    selectedChildId = Number(childPicker.value);
+    selectedLesson = null;
+    startByLessonButton.disabled = true;
+    await refreshState();
+    renderLessons();
+  });
+
+  // 词表输入框：有内容就能开场；下面的预览跟着变
+  wordListInput.addEventListener('input', () => {
+    startCustomButton.disabled = parseWords(wordListInput.value).length === 0;
+    renderPreview();
+  });
+
+  // 把粘贴的词表拆成数组：空格、换行、顿号逗号分号都算分隔
+  function parseWords(text) {
+    return text.split(/[\s,，、;；]+/).map((word) => word.trim())
+        .filter((word) => word.length > 0);
+  }
+
+  // 确认框下的词表预览：解析出什么就听写什么，拼音跟着词走——
+  // 家长确认的正是这一份，识别错的字看拼音一眼能瞧出来
+  function renderPreview() {
+    wordPreviewBox.innerHTML = '';
+    for (const word of parseWords(wordListInput.value)) {
+      const chip = document.createElement('span');
+      chip.textContent = word;
+      if (pinyinByWord[word]) {
+        const pinyin = document.createElement('em');
+        pinyin.textContent = pinyinByWord[word];
+        chip.appendChild(pinyin);
+      }
+      wordPreviewBox.appendChild(chip);
+    }
+  }
+
+  // ===== 拍词表照片 → OCR → 填进输入框（家长确认/修改后再开场） =====
+  scanWordListButton.addEventListener('click', () => wordListPhotoInput.click());
+
+  wordListPhotoInput.addEventListener('change', async () => {
+    const file = wordListPhotoInput.files[0];
+    if (!file) return;
+    scanWordListButton.disabled = true;
+    scanWordListButton.textContent = '正在认词表…';
+    try {
+      const formData = new FormData();
+      formData.append('photo', file);
+      const recognized = await api('/api/dictation/wordlist-photo', { method: 'POST', body: formData });
+      if (recognized.length === 0) {
+        alert('没认出词语，检查照片是否清晰，或直接手动输入');
+      } else {
+        // 拼音按词文本记下：词进输入框可增删改，改过的词拼音配不上就自然没有
+        pinyinByWord = {};
+        for (const word of recognized) {
+          pinyinByWord[word.text] = word.pinyin;
+        }
+        wordListInput.value = recognized.map((word) => word.text).join(' ');
+        startCustomButton.disabled = false;
+        renderPreview();
+      }
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      wordListPhotoInput.value = '';
+      scanWordListButton.disabled = false;
+      scanWordListButton.textContent = '拍照识别词表';
+    }
+  });
+
+  // ===== 阶段渲染：入口 / 报词 / 答案页，全看服务端状态 =====
+  function render() {
+    const hasChild = selectedChildId != null;
+    // 有进行中的一场就占着页面：半场听写不能被打断，入口先藏起来
+    setupCard.hidden = !hasChild || state != null;
+    playCard.hidden = state == null;
+    if (!state) {
+      stopCountdown();     // 换娃或结束清场后，旧倒计时不能再跳
+      if (hasChild) {
+        startCustomButton.disabled = parseWords(wordListInput.value).length === 0;
+        startByLessonButton.disabled = selectedLesson == null;
+      }
+      return;
+    }
+    if (state.finished) {
+      renderFinish();
+    } else {
+      renderPlay();
+    }
+  }
+
+  function lessonLabel(lessonNo) {
+    return lessonNo > 0 ? '第' + lessonNo + '课' : '家长词表';
+  }
+
+  function renderPlay() {
+    progressText.textContent = lessonLabel(state.lessonNo) + ' · 第 ' +
+        (state.currentIndex + 1) + ' / ' + state.total + ' 个';
+    progressFill.style.width = ((state.currentIndex + 1) / state.total * 100) + '%';
+    // 拼音不是答案，字才是——屏幕敢显示拼音；个别词拼音补全失败才降级成这句提示
+    if (state.currentPinyin) {
+      pinyinBox.textContent = state.currentPinyin;
+      pinyinBox.className = 'pinyin';
+    } else {
+      pinyinBox.textContent = '家长照着词表念';
+      pinyinBox.className = 'pinyin none';
+    }
+    playBody.hidden = false;
+    finishBody.hidden = true;
+    startCountdown();
+  }
+
+  function renderFinish() {
+    stopCountdown();
+    playBody.hidden = true;
+    finishBody.hidden = false;
+    progressText.textContent = lessonLabel(state.lessonNo) + ' · 全部报完';
+    progressFill.style.width = '100%';
+    // 答案页：全部词和拼音此刻才放出——报完之前它们一直留在服务端
+    answerListBox.innerHTML = '';
+    for (const word of state.words) {
+      const item = document.createElement('div');
+      item.className = 'answer';
+      const hanzi = document.createElement('b');
+      hanzi.textContent = word.text;
+      const pinyin = document.createElement('em');
+      pinyin.textContent = word.pinyin || '';   // 纯粘贴的词表没拼音，留空
+      item.append(hanzi, pinyin);
+      answerListBox.appendChild(item);
+    }
+  }
+
+  async function refreshState() {
+    try {
+      state = selectedChildId == null ? null : await api('/api/dictation/' + selectedChildId);
+      render();
+    } catch (error) {
+      if (error.message !== '请先登录') alert(error.message);
+    }
+  }
+
+  // ===== 倒计时：到点自动报下一个，家长不再手点 =====
+  function stopCountdown() {
+    if (playTimer != null) {
+      clearInterval(playTimer);
+      playTimer = null;
+    }
+  }
+
+  function startCountdown() {
+    stopCountdown();
+    const intervalMs = Number(intervalSelect.value);
+    playTimer = setInterval(async () => {
+      stopCountdown();     // 到点先停表再推进，网络请求期间不会二次触发
+      try {
+        state = await jsonPost('/api/dictation/' + selectedChildId + '/next', {});
+        render();
+      } catch (error) {
+        alert(error.message);
+        refreshState();    // 状态以服务端为准，重渲染后倒计时重新走
+      }
+    }, intervalMs);
+    // 细条从满到空正好走完一个间隔：还有多久跳下一个，一眼看得见
+    countdownFill.style.transition = 'none';
+    countdownFill.style.width = '100%';
+    void countdownFill.offsetWidth;   // 强制回流，让上面的复位先生效
+    countdownFill.style.transition = 'width ' + intervalMs + 'ms linear';
+    countdownFill.style.width = '0%';
+  }
+
+  intervalSelect.addEventListener('change', () => {
+    // 记住这家习惯的节奏；当前词的倒计时从头再走
+    localStorage.setItem('ziwen-dictation-interval', intervalSelect.value);
+    if (state != null && !state.finished) {
+      startCountdown();
+    }
+  });
+
+  // ===== 报词中途放弃：与答案页的"结束"同一个接口，代价不同——中途结束没有答案页 =====
+  abortSessionButton.addEventListener('click', async () => {
+    stopCountdown();   // 先停表：家长在确认框上犹豫多久，倒计时都不能把词偷偷报下去
+    if (!confirm('中途结束就没有答案页可对了，这场作废。确定结束吗？')) {
+      if (state != null && !state.finished) startCountdown();   // 反悔了，按原节奏接着走
+      return;
+    }
+    try {
+      await api('/api/dictation/' + selectedChildId, { method: 'DELETE' });
+      state = null;
+      render();         // 状态清掉，入口页回来，可开新一场
+    } catch (error) {
+      alert(error.message);
+      refreshState();   // 结束没成：状态还在服务端，界面摆回进行中、倒计时接着走
+    }
+  });
+
+  // ===== 两种开场 =====
+  startByLessonButton.addEventListener('click', async () => {
+    if (selectedLesson == null || selectedChildId == null) return;
+    try {
+      state = await jsonPost('/api/dictation/' + selectedChildId + '/start', { lessonNo: selectedLesson });
+      render();
+    } catch (error) {
+      alert(error.message);
+      refreshState(); // 有半场听写被拒时，用服务端状态把界面摆正
+    }
+  });
+
+  startCustomButton.addEventListener('click', async () => {
+    const words = parseWords(wordListInput.value);
+    if (words.length === 0 || selectedChildId == null) return;
+    // 粘贴的词表开场前服务端要过对话模型补拼音，一两秒的等待得有交代
+    startCustomButton.disabled = true;
+    startCustomButton.textContent = '正在标注拼音…';
+    try {
+      // 拍照识别出的拼音跟着词一起送；缺的（纯粘贴/识别没带/家长加的词）服务端开场时补
+      state = await jsonPost('/api/dictation/' + selectedChildId + '/start-custom', {
+        words: words.map((word) => ({ text: word, pinyin: pinyinByWord[word] || null }))
+      });
+      render();
+    } catch (error) {
+      alert(error.message);
+      refreshState();
+    } finally {
+      startCustomButton.textContent = '按这份词表听写';
+      startCustomButton.disabled = parseWords(wordListInput.value).length === 0;
+    }
+  });
+
+  // ===== 答案页：重新听一遍 / 结束这场 =====
+  replayButton.addEventListener('click', async () => {
+    try {
+      state = await jsonPost('/api/dictation/' + selectedChildId + '/restart', {});
+      render();
+    } catch (error) {
+      alert(error.message);
+    }
+  });
+
+  endSessionButton.addEventListener('click', async () => {
+    try {
+      await api('/api/dictation/' + selectedChildId, { method: 'DELETE' });
+      state = null;
+      render();
+    } catch (error) {
+      alert(error.message);
+    }
+  });
+
+  // ===== 启动：先问一句"进行到哪一步了"——刷新页面也能接着报 =====
+  (async function init() {
+    if (!token) { toLogin(''); return; }
+    try {
+      children = await api('/api/children');
+      lessons = await api('/api/dictation/lessons');
+      sessionConfirmed = true;
+      // 每词间隔 4~15 秒逐秒给全：写得慢的娃要十几秒，嫌慢的 4 秒也够密
+      for (let seconds = 4; seconds <= 15; seconds++) {
+        const option = document.createElement('option');
+        option.value = String(seconds * 1000);
+        option.textContent = seconds + ' 秒';
+        if (seconds === 6) option.selected = true;   // 默认 6 秒
+        intervalSelect.appendChild(option);
+      }
+      // 记住这家习惯的节奏；存值超出 4~15s 就不认——select 选不中任何项时
+      // 拿到的是空串，倒计时会按 0 毫秒连环报词
+      const savedInterval = Number(localStorage.getItem('ziwen-dictation-interval'));
+      if (savedInterval >= 4000 && savedInterval <= 15000) {
+        intervalSelect.value = String(savedInterval);
+      }
+      childPicker.innerHTML = '';
+      for (const child of children) {
+        const option = document.createElement('option');
+        option.value = child.id;
+        option.textContent = child.nickname;
+        childPicker.appendChild(option);
+      }
+      if (children.length === 0) {
+        setupCard.hidden = false;
+        setupCard.innerHTML = '<h2>开始一场听写</h2><p class="tip">先回聊天页给娃建个档案，再来听写。</p>';
+        return;
+      }
+      selectedChildId = children[0].id;
+      childPicker.value = String(selectedChildId);
+      renderLessons();
+      await refreshState();
+    } catch (error) {
+      if (error.message !== '请先登录') toLogin(error.message);
+    }
+  })();
+</script>
+</body>
+</html>

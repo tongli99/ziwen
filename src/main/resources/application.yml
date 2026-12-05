@@ -16,6 +16,12 @@ spring:
       # 脚本位置显式写出（与默认值相同）：执行哪些脚本、什么顺序，一眼可见
       schema-locations: classpath:schema.sql
       data-locations: classpath:data.sql
+  # 听写词表照片上传（v0.6 起）：Boot 默认 1MB，手机随手一拍就超，
+  # 放宽到 10MB / 单请求 12MB。照片认完即弃，不落盘，不会积占磁盘
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
   # 对话记忆所在的 Redis（v0.1.1 起；docker compose up -d 一条命令起一个）
   data:
     redis:
@@ -69,6 +75,14 @@ ai:
   # 登录认证（v0.5 起）：token 存 Redis、滑动过期，校验一次续一次
   auth:
     token-ttl: 7d   #连续 7 天不打开字问，登录态自动失效，需重新登录
+  vision:
+    base-url: ${AI_VISION_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    api-key: ${AI_VISION_API_KEY:}
+    model-name: ${AI_VISION_MODEL:qwen4-max}
+  # 听写模式（v0.6 起）
+  dictation:
+    key-prefix: "ziwen:dictation:"   #完整 key = 前缀 + parentId:childId
+    state-ttl: 7d    #滑动续期：没写完的一场隔天也能接着写
 
 logging:
   charset:
