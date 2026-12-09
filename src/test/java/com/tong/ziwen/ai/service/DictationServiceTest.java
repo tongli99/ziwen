@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,12 +28,15 @@ import com.tong.ziwen.ai.dto.DictationState;
 import com.tong.ziwen.ai.dto.DictationView;
 import com.tong.ziwen.ai.dto.DictationWord;
 import com.tong.ziwen.ai.store.DictationStateStore;
+import com.tong.ziwen.ai.tts.TestWavs;
+import com.tong.ziwen.ai.tts.TtsClient;
+import com.tong.ziwen.ai.tts.WavAssembler;
 import com.tong.ziwen.common.exception.BizException;
 
 /**
  * 听写状态机测试：生字表跑真 SQLite（仓库里同一份 schema/data），状态库换
- * 内存实现（接口与实现分离的红利），归属门禁用替身——状态机推进无需 Redis、
- * 无需登录、无需外部服务。
+ * 内存实现（接口与实现分离的红利），归属门禁与语音合成用替身——状态机推进、
+ * 报词读音拼流都无需 Redis、无需登录、无需外部服务。
  *
  * <p>两个开场（按课听字 / 家长词表）都覆盖：前者吃生字表自带拼音，后者模拟
  * 拍照识别的真实场景——词带拼音、课序落 0；纯粘贴的词表没拼音，这正是
@@ -69,7 +73,32 @@ class DictationServiceTest {
         }
     }
 
+    /** 语音替身：可关（测未配置拒口）、可失败（测运行时降级），成功回固定 1 秒 wav。 */
+    private static class FakeTtsClient implements TtsClient {
+        private final boolean available;
+        private final boolean failSynthesis;
+
+        FakeTtsClient(boolean available, boolean failSynthesis) {
+            this.available = available;
+            this.failSynthesis = failSynthesis;
+        }
+
+        @Override
+        public boolean available() {
+            return available;
+        }
+
+        @Override
+        public Optional<byte[]> synthesize(String text) {
+            if (failSynthesis) {
+                return Optional.empty();
+            }
+            return Optional.of(TestWavs.ofSeconds(1));
+        }
+    }
+
     private HanziService hanziService;
+    private UserService userService;
     private PinyinFiller pinyinFiller;
     private DictationService dictationService;
 
@@ -84,7 +113,7 @@ class DictationServiceTest {
                 new JdbcTemplate(new SingleConnectionDataSource(connection, true));
 
         hanziService = new HanziService(jdbcTemplate);
-        UserService userService = mock(UserService.class); // 归属校验替身：门禁行为在 UserServiceTest 里测
+        userService = mock(UserService.class); // 归属校验替身：门禁行为在 UserServiceTest 里测
         pinyinFiller = mock(PinyinFiller.class);
         // 拼音补全也走替身、原样透传：补全的解析防御在 PinyinFillerTest 里测，
         // 状态机测试不真发请求
@@ -92,7 +121,8 @@ class DictationServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         dictationService = new DictationService(
-                hanziService, userService, new MapDictationStateStore(), pinyinFiller);
+                hanziService, userService, new MapDictationStateStore(),
+                pinyinFiller, new FakeTtsClient(true, false));
     }
 
     @Test
@@ -105,6 +135,8 @@ class DictationServiceTest {
         // findByLesson 按字排序：第 2 课排在最前的是"傍"——只下发拼音，字不露
         assertThat(view.currentPinyin()).isEqualTo("bàng");
         assertThat(view.finished()).isFalse();
+        // 语音替身 available=true：投影如实带出，前端据此走音频引擎
+        assertThat(view.audioAvailable()).isTrue();
         // 报词中未来的词不下发：words 只在报完的答案页里才有
         assertThat(view.words()).isEmpty();
     }
@@ -250,5 +282,94 @@ class DictationServiceTest {
         assertThatThrownBy(() -> dictationService.next(PARENT, CHILD))
                 .isInstanceOf(BizException.class)
                 .hasMessage("还没有开始听写，先选一课或贴一份词表");
+    }
+
+    @Test
+    void wordAudioAssemblesWordPauseWordPauseStream() {
+        // 替身给 1 秒的词读音、间隔 6 秒：停顿 (6-2)/2=2 秒，单流总长正好
+        // 等于间隔——"每词间隔"从页面参数变成音频数据本身的时长
+        dictationService.startByCustomWords(PARENT, CHILD,
+                List.of(new DictationWord("太阳", "tài yáng"),
+                        new DictationWord("天空", "tiān kōng")));
+
+        byte[] audio = dictationService.wordAudio(PARENT, CHILD, 0, 6000);
+
+        OptionalDouble duration = WavAssembler.durationSeconds(audio);
+        assertThat(duration).isPresent();
+        assertThat(duration.getAsDouble()).isEqualTo(6.0);
+    }
+
+    @Test
+    void wordAudioAllowsPrefetchingLaterIndex() {
+        // 读音不是答案：进行中允许预取后面的词（前端拿它盖住合成延迟），不泄题
+        dictationService.startByCustomWords(PARENT, CHILD,
+                List.of(new DictationWord("太阳", null), new DictationWord("天空", null)));
+
+        byte[] audio = dictationService.wordAudio(PARENT, CHILD, 1, 4000);
+
+        assertThat(WavAssembler.durationSeconds(audio)).isPresent();
+    }
+
+    @Test
+    void wordAudioClampsIntervalToConfiguredRange() {
+        // 手拼请求给的间隔越界：服务端夹回 4 秒下限，词 1 秒 → 停顿 1 秒
+        // → 总长 4 秒，不按 100 毫秒挤成一团（边界在服务端守，不信前端）
+        dictationService.startByCustomWords(PARENT, CHILD,
+                List.of(new DictationWord("太阳", null)));
+
+        byte[] audio = dictationService.wordAudio(PARENT, CHILD, 0, 100);
+
+        assertThat(WavAssembler.durationSeconds(audio).orElseThrow()).isEqualTo(4.0);
+    }
+
+    @Test
+    void wordAudioClosesAfterFinish() {
+        // 报完音频口收：答案已在答案页上，不需要读音了
+        dictationService.startByCustomWords(PARENT, CHILD,
+                List.of(new DictationWord("太阳", null)));
+        dictationService.next(PARENT, CHILD);
+
+        assertThatThrownBy(() -> dictationService.wordAudio(PARENT, CHILD, 0, 4000))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("已报完");
+    }
+
+    @Test
+    void wordAudioRejectsUnknownIndex() {
+        dictationService.startByCustomWords(PARENT, CHILD,
+                List.of(new DictationWord("太阳", null)));
+
+        assertThatThrownBy(() -> dictationService.wordAudio(PARENT, CHILD, 5, 4000))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("词序不对");
+    }
+
+    @Test
+    void wordAudioWithoutTtsConfigIsRejectedAndViewSaysUnavailable() {
+        // 语音没配：投影明说 audioAvailable=false（前端据此退倒计时），音频口直接拒
+        DictationService noTts = new DictationService(
+                hanziService, userService, new MapDictationStateStore(),
+                pinyinFiller, new FakeTtsClient(false, false));
+
+        DictationView view = noTts.startByLesson(PARENT, CHILD, 2);
+        assertThat(view.audioAvailable()).isFalse();
+
+        assertThatThrownBy(() -> noTts.wordAudio(PARENT, CHILD, 0, 4000))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("语音没配置");
+    }
+
+    @Test
+    void wordAudioDegradesWhenSynthesisFailsAtRuntime() {
+        // 配置齐了也可能当场失败（限流、网络抖动）：一样按降级文案拒口，
+        // 不向上炸——前端这一词退倒计时，拼音还挂在屏上
+        DictationService flaky = new DictationService(
+                hanziService, userService, new MapDictationStateStore(),
+                pinyinFiller, new FakeTtsClient(true, true));
+        flaky.startByLesson(PARENT, CHILD, 2);
+
+        assertThatThrownBy(() -> flaky.wordAudio(PARENT, CHILD, 0, 4000))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("没合成出来");
     }
 }

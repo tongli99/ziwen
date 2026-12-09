@@ -79,6 +79,14 @@ ai:
     base-url: ${AI_VISION_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
     api-key: ${AI_VISION_API_KEY:}
     model-name: ${AI_VISION_MODEL:qwen4-max}
+  # 语音合成（v0.6.1 起）：报词读音。必填项留空即未启用， 
+  # provider 定接口格式：qwen=百炼原生，openai-compatible=任意 OpenAI 兼容的 /audio/speech 端点
+  tts:
+    provider: ${AI_TTS_PROVIDER:qwen}
+    base-url: ${AI_TTS_BASE_URL:https://dashscope.aliyuncs.com/api/v1}
+    api-key: ${AI_TTS_API_KEY:}
+    model-name: ${AI_TTS_MODEL:qwen-audio-3.1-tts-flash}
+    voice: ${AI_TTS_VOICE:wenhuaiqing_v3.1}   #音色与模型绑定不通用；默认温怀清：清亮柔和，儿童故事场景
   # 听写模式（v0.6 起）
   dictation:
     key-prefix: "ziwen:dictation:"   #完整 key = 前缀 + parentId:childId

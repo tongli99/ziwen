@@ -3,6 +3,8 @@ package com.tong.ziwen.ai.controller;
 import java.io.IOException;
 import java.util.List;
 
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -120,5 +122,24 @@ public class DictationController {
             @PathVariable long childId) {
         dictationService.end(parentId, childId);
         return Response.ok(null);
+    }
+
+    /**
+     * 报词读音（v0.6.1 起）：一条"词、停顿、词、停顿"的完整 wav，停顿按
+     * interval 参数（毫秒）进数据，前端放完即推下一个词。
+     *
+     * <p>成功回 audio/wav 字节，失败一律 200 + code 非 0 的 JSON（全局异常处理器兜着）
+     * 与聊天流接口同一个约定，前端按 Content-Type 区分，不是音频就静默降级。</p>
+     */
+    @GetMapping("/{childId}/audio")
+    public ResponseEntity<byte[]> audio(
+            @RequestAttribute(AuthAttributes.PARENT_ID) long parentId,
+            @PathVariable long childId,
+            @RequestParam int index,
+            @RequestParam int interval) {
+        byte[] wav = dictationService.wordAudio(parentId, childId, index, interval);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("audio/wav"))
+                .body(wav);
     }
 }

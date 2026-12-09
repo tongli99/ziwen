@@ -10,17 +10,17 @@ import com.tong.ziwen.ai.dto.DictationView;
 import com.tong.ziwen.ai.dto.DictationWord;
 import com.tong.ziwen.ai.dto.HanziEntry;
 import com.tong.ziwen.ai.store.DictationStateStore;
+import com.tong.ziwen.ai.tts.TtsClient;
+import com.tong.ziwen.ai.tts.WavAssembler;
 import com.tong.ziwen.common.exception.BizException;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 /**
- * 听写开场与报词推进：两种开场收敛成一份条目清单，之后页面
- * 倒计时到点自动推进一个，娃在纸上写；报完最后一个词出答案页，
- * "重新听"同一份词表从头再来一轮。
+ * 听写开场与报词推进：两种开场收敛成一份条目清单，之后页面自动推进。
+ * 语音可用时读音放完即推下一个（v0.6.1），否则倒计时到点推；
+ * 报完最后一个词出答案页，"重新听"同一份词表从头再来一轮。
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DictationService {
@@ -28,10 +28,15 @@ public class DictationService {
     /** 家长词表开场时的占位课序：不按课，进度页显示"家长词表"而不是"第0课"。 */
     private static final int NO_LESSON = 0;
 
+    /** 每词间隔的服务端边界（毫秒）：前端给的秒数是习惯值，边界在这守，越界夹紧。 */
+    private static final int MIN_INTERVAL_MILLIS = 4000;
+    private static final int MAX_INTERVAL_MILLIS = 15000;
+
     private final HanziService hanziService;
     private final UserService userService;
     private final DictationStateStore stateStore;
     private final PinyinFiller pinyinFiller;
+    private final TtsClient ttsClient;
 
     /**
      * 按课听字：从生字表取该课全部生字建条目（带拼音）。
@@ -149,6 +154,39 @@ public class DictationService {
         stateStore.delete(parentId, childId);
     }
 
+    /**
+     * 第 index 个词的报词读音：一条"词、停顿、词、停顿"的完整 wav，
+     * 停顿按每词间隔烘焙进采样数据，前端放完即推下一个词。
+     *
+     * <p>读音不是答案：进行中允许预取任何一个词（下一词的合成延迟被
+     * 当前词的播放时间盖住，词与词之间不空拍）；报完（finished）后
+     * 音频口随之关闭——答案已在答案页上，不需要它了。合成文本只取自
+     * 状态机里家长确认过的词表，这个口不是开放 TTS 代理。</p>
+     *
+     * <p>语音未配置、合成失败、wav 拼不上，一律 BizException：音频口
+     * 200 + code 非 0 的 JSON，前端按 Content-Type 认出降级，用拼音显示在屏上。</p>
+     */
+    public byte[] wordAudio(long parentId, long childId, int index, int intervalMillis) {
+        userService.requireOwnedChild(parentId, childId);
+        DictationState state = requireState(parentId, childId);
+        if (state.isFinished()) {
+            throw new BizException("听写已报完，读音口已收，对着答案页核对");
+        }
+        if (index < 0 || index >= state.getWords().size()) {
+            throw new BizException("词序不对，刷新页面再试");
+        }
+        if (!ttsClient.available()) {
+            throw new BizException("语音没配置，家长照拼音念");
+        }
+        int interval = (int) Math.clamp(
+                intervalMillis, MIN_INTERVAL_MILLIS, MAX_INTERVAL_MILLIS);
+        String word = state.getWords().get(index).text();
+        byte[] audio = ttsClient.synthesize(word)
+                .flatMap(wav -> WavAssembler.assemble(wav, interval))
+                .orElseThrow(() -> new BizException("这个词的读音没合成出来，家长照拼音念"));
+        return audio;
+    }
+
     private DictationState requireState(long parentId, long childId) {
         return stateStore.find(parentId, childId)
                 .orElseThrow(() -> new BizException("还没有开始听写，先选一课或贴一份词表"));
@@ -158,6 +196,7 @@ public class DictationService {
      * 状态 → 前端投影。
      * 报词阶段只给当前条目的拼音、words 下发空列表
      * 报完（finished）currentPinyin 收起、words 全量放出作答案页。
+     * audioAvailable 随投影带出：前端选报词引擎（音频/拼音）。
      */
     private DictationView viewOf(DictationState state) {
         boolean finished = state.isFinished();
@@ -170,6 +209,7 @@ public class DictationService {
                 state.getCurrentIndex(),
                 currentPinyin,
                 finished,
-                finished ? state.getWords() : List.of());
+                finished ? state.getWords() : List.of(),
+                ttsClient.available());
     }
 }

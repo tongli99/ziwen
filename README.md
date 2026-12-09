@@ -4,9 +4,9 @@
 
 陪娃写作业的 AI 伴读——"字问先生"像爸妈一样耐心。
 
-这是 **LangChain4j 中文入门教程系列的配套项目**：一篇教程 = 一个产品能力 = 一个 git tag，`git checkout` 对应版本即可跟着写。当前版本 **v0.6**。
+这是 **LangChain4j 中文入门教程系列的配套项目**：一篇教程 = 一个产品能力 = 一个 git tag，`git checkout` 对应版本即可跟着写。当前版本 **v0.6.1**。
 
-## 当前版本能做什么（v0.6）
+## 当前版本能做什么（v0.6.1）
 
 | 能力 | 说明                                                                                                  |
 |---|-----------------------------------------------------------------------------------------------------|
@@ -25,6 +25,7 @@
 | 会分诊 | 多 Agent 路由：每轮先分诊再分发——背诗问背诗分身（只挂古诗工具）、查字问查字分身（只挂生字表工具），其余落回全能兜底；误分诊与分诊调用失败都落兜底，不放大成整轮失败；代价是每轮多一次分诊调用 |
 | 会听写 | 两种开场：按课听字（生字表）、粘贴词表或拍词表照片自动识别；视觉是可选能力，没配照样手输开考；                                                     |
 | 不断场 | 听写状态机落 Redis：页面倒计时到点自动报词，屏幕显示当前词的拼音（答案报完才全量放出）；刷新页面、重启服务都继续；半场听写不许被新开场悄悄覆盖                          |
+| 会报词 | AI 开口报词（TTS）：每个词报两遍，停顿按每词间隔算好拼进一条 wav，读音放完自动推下一个；语音没配或中途失败，退回拼音 + 倒计时，听写照样走完 |
 
 ## 演进路线
 
@@ -40,14 +41,15 @@
 | v0.4 | 生字表结构化查询（SQLite、只读白名单查询、"字→课"与"课→字表"两个工具）                    | ✅ |
 | v0.5 | 多用户隔离 + 家长注册（记忆键 parentId:childId:windowId、多窗口、轻量认证、儿童信息最小化） | ✅ |
 | v0.5.1 | 多 Agent 路由与任务分解（RouterAgent 分诊、背诗/查字专才、全工具兜底含分诊失败降级）         | ✅ |
-| v0.6 | 听写（上）：视觉模型、词表照片 JSON 防御解析、听写状态机落 Redis             | ✅ 当前 |
-| v0.6.1 ~ v0.6.3 | 听写（中/下/终）：TTS 报词、拍照判分复核、错词本 + 词表收藏                           | ⬜ |
+| v0.6 | 听写（上）：视觉模型、词表照片 JSON 防御解析、听写状态机落 Redis             | ✅ |
+| v0.6.1 | 听写（中）：TTS 报词（每词报两遍、停顿拼进 wav、语音没配拼音兜底） | ✅ 当前 |
+| v0.6.2 ~ v0.6.3 | 听写（下/终）：拍照判分复核、错词本 + 词表收藏                           | ⬜ |
 | v0.7 | 评测与幻觉量化                                                      | ⬜ |
 | v0.8 | 一键部署与开源发布                                                    | ⬜ |
 
 ## 快速开始
 
-环境要求：JDK 21、Maven 3.9+、Docker（起 Redis 和 Qdrant）、两三把 API Key——chat、embedding、视觉。
+环境要求：JDK 21、Maven 3.9+、Docker（起 Redis 和 Qdrant）、两三把 API Key——chat、embedding 必配，视觉、语音可选（不配各走降级）。
 
 ```bash
 # 1. 配置模型：chat 一家、embedding 一家（都是 OpenAI 兼容协议）
@@ -61,6 +63,12 @@ export AI_EMBEDDING_MODEL=text-embedding-v3
 export AI_VISION_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 export AI_VISION_API_KEY=sk-xxx
 export AI_VISION_MODEL=qwen4-max
+# 语音（可选，v0.6.1 听写 AI 报词）：不配就退回拼音 + 倒计时
+export AI_TTS_PROVIDER=qwen
+export AI_TTS_BASE_URL=https://dashscope.aliyuncs.com/api/v1
+export AI_TTS_API_KEY=sk-xxx
+export AI_TTS_MODEL=qwen-audio-3.1-tts-flash
+export AI_TTS_VOICE=wenhuaiqing_v3.1
 
 # 2. 起外部依赖：Redis（对话记忆、登录 token、听写状态）+ Qdrant（古诗向量库，v0.2.1 起）
 docker compose up -d
@@ -108,13 +116,14 @@ v0.5 起除注册/登录/注销外全部要求登录：token 放在登录响应�
 | `GET /api/dictation/{childId}` | 当前听写状态（打开听写页先问一句"报到哪了"） |
 | `POST /api/dictation/{childId}/next` | 报下一个词；最后一个词报完，返回全量答案页 |
 | `POST /api/dictation/{childId}/restart` | 重新听一遍：同一场、同一份词表，游标归零从头再报 |
-| `DELETE /api/dictation/{childId}` | 结束这场：清掉状态回入口 |
+| DELETE /api/dictation/{childId} | 结束这场：清掉状态回入口 |
+| `GET /api/dictation/{childId}/audio?index=...&interval=...` | 报词读音：一条烘焙好停顿的完整 wav，每词报两遍（v0.6.1 新增；语音没配该口降级，页面退拼音 + 倒计时） |
 
 接口调试样例在 [http/](http/) 目录，VSCode 装 REST Client 扩展后，逐条点 Send Request 即可（登录响应脚本把 token 存进变量，同文件内后续请求自动带上）。
 
 ## 技术栈
 
-Java 21 · Spring Boot 3.5 · LangChain4j 1.19 · Redis（对话记忆 + 登录 token + 听写状态） · Qdrant（古诗向量库） · SQLite（生字表 + 用户档案） · 通义千问 embedding / 视觉（可选） · Maven。
+Java 21 · Spring Boot 3.5 · LangChain4j 1.19 · Redis（对话记忆 + 登录 token + 听写状态） · Qdrant（古诗向量库） · SQLite（生字表 + 用户档案） · 通义千问 embedding / 视觉 / 语音（视觉与语音可选） · Maven。
 
 ## 内容与隐私红线
 

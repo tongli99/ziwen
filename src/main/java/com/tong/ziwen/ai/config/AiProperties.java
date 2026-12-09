@@ -53,6 +53,12 @@ public class AiProperties {
     private Vision vision = new Vision();
 
     /**
+     * 语音合成配置（v0.6.1 起，可整体留空：留空即关闭报词读音，
+     * 听写退回拼音与倒计时）。
+     */
+    private Tts tts = new Tts();
+
+    /**
      * 听写模式配置（v0.6 起）。
      */
     @Valid
@@ -185,6 +191,38 @@ public class AiProperties {
          * 模型名，须带视觉能力。
          */
         private String modelName = "";
+    }
+
+    /**
+     * 语音合成连接参数（v0.6.1 起）：第四份模型配置，也是第一个市场没有统一协议的能力
+     * 1)百炼 qwen-tts 家族走自家接口格式，
+     * 2)其他提供方实现 OpenAI 兼容的 /audio/speech。
+     * 接口格式由 provider 选定，两套接口格式的差异关在两个客户端实现里，其余配置两边同构。
+     */
+    @Data
+    public static class Tts {
+        /** 接口格式：值域受枚举约束，填错值启动即报错。 */
+        private TtsProvider provider = TtsProvider.QWEN;
+
+        /** 端点地址。qwen 形如 https://dashscope.aliyuncs.com/api/v1；openai-compatible 形如 https://api.siliconflow.cn/v1。 */
+        private String baseUrl = "";
+
+        /** 提供方的 API key。与 embedding 同在百炼也单配：能力各自的账各算各的。 */
+        private String apiKey = "";
+
+        /** 模型名，如 qwen-audio-3.1-tts-flash。 */
+        private String modelName = "";
+
+        /** 音色：各家音色名不通用，换提供方连它一起换。 */
+        private String voice = "";
+    }
+
+    /** 语音合成的接口格式（v0.6.1 起）：配置二选一。 */
+    public enum TtsProvider {
+        /** 百炼原生接口格式：私有请求体，响应回音频 URL 需二次下载。 */
+        QWEN,
+        /** OpenAI 兼容：POST /audio/speech，响应直接是音频字节。 */
+        OPENAI_COMPATIBLE
     }
 
     /** 听写模式配置（v0.6 起）。 */

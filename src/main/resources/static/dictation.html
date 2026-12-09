@@ -107,7 +107,7 @@
     <button id="startByLesson" class="primary" type="button" disabled>按这课听写</button>
   </section>
 
-  <!-- 报词：拼音大字 + 倒计时自动推进；报完切答案页 -->
+  <!-- 报词：拼音大字 + 读音或倒计时自动推进；报完切答案页 -->
   <section id="playCard" class="card" hidden>
     <div class="progress" id="progress"></div>
     <div class="progress-bar"><i id="progressFill"></i></div>
@@ -115,7 +115,8 @@
     <div id="playBody">
       <div class="word-area">
         <div class="pinyin" id="pinyin"></div>
-        <div class="countdown"><i id="countdownFill"></i></div>
+        <!-- 倒计时条只在读音缺席时兜底：语音可用时音频本身就是节拍器 -->
+        <div class="countdown" id="countdownBar"><i id="countdownFill"></i></div>
       </div>
       <p class="tip" style="text-align:center">娃在纸上写，到点自动报下一个</p>
       <div class="pace-row">
@@ -123,6 +124,8 @@
         <!-- 选项由脚本按 4~15 秒逐秒生成，不在这里写死一串 -->
         <select id="interval"></select>
       </div>
+      <!-- 重听当前词：读音不是答案，随便听；语音可用时才出现 -->
+      <button id="replayWord" class="ghost" type="button" hidden>再听一遍</button>
       <!-- 中途放弃：没有答案页可对，点了先确认 -->
       <button id="abortSession" class="ghost" type="button">中途结束</button>
     </div>
@@ -159,6 +162,8 @@
   const replayButton = document.getElementById('replay');
   const endSessionButton = document.getElementById('endSession');
   const abortSessionButton = document.getElementById('abortSession');
+  const replayWordButton = document.getElementById('replayWord');
+  const countdownBar = document.getElementById('countdownBar');
 
   // ===== 应用状态：一切以服务端 view 为准，页面刷新后从它恢复 =====
   let children = [];
@@ -168,7 +173,13 @@
   let state = null;            // 服务端最新 DictationView
   let sessionConfirmed = false;
   let pinyinByWord = {};       // 拍照识别带出的拼音：词 → 拼音，改词后按词文本重新配
-  let playTimer = null;        // 报词倒计时：到点自动报下一个
+  let playTimer = null;        // 报词倒计时：到点自动报下一个（读音缺席时的兜底节奏）
+  // ===== TTS 报词引擎（v0.6.1）：读音一放完，词自动往下走 =====
+  const audioElement = new Audio();
+  let currentWordUrl = null;   // 正在播的词读音（对象 URL，换词时释放）
+  let nextWordUrl = null;      // 预取的下一个词读音：读音不是答案，泄不了题
+  let prefetchedIndex = -1;    // 预取那份对应的词下标，对不上就作废
+  let pacingByAudio = false;   // 当前词是否由音频带节奏（false = 倒计时在兜底）
   const token = localStorage.getItem('ziwen-token');
 
   // ===== API 封装：与聊天页同一套约定（401 回登录页、业务错误抛文案） =====
@@ -296,6 +307,7 @@
     playCard.hidden = state == null;
     if (!state) {
       stopCountdown();     // 换娃或结束清场后，旧倒计时不能再跳
+      clearAudioUrls();    // 音频同理：停声、释放对象 URL
       if (hasChild) {
         startCustomButton.disabled = parseWords(wordListInput.value).length === 0;
         startByLessonButton.disabled = selectedLesson == null;
@@ -327,11 +339,20 @@
     }
     playBody.hidden = false;
     finishBody.hidden = true;
-    startCountdown();
+    // 两套报词引擎同一条状态机：语音可用走音频（音频本身就是节拍器），
+    // 没配语音退回拼音 + 倒计时（v0.6 的走法）
+    if (state.audioAvailable) {
+      startWordAudio();
+    } else {
+      countdownBar.hidden = false;
+      replayWordButton.hidden = true;
+      startCountdown();
+    }
   }
 
   function renderFinish() {
     stopCountdown();
+    clearAudioUrls();   // 完场收声：服务端已关读音口，页面这边也停干净
     playBody.hidden = true;
     finishBody.hidden = false;
     progressText.textContent = lessonLabel(state.lessonNo) + ' · 全部报完';
@@ -388,19 +409,147 @@
     countdownFill.style.width = '0%';
   }
 
+  // ===== TTS 报词引擎（v0.6.1）：fetch 拿 blob 再播，放完即推下一个 =====
+  // audio 标签发不了 Authorization 头，与聊天流接口同一个坑、同一个解法；
+  // 音频口成功回 audio/wav 字节，失败回 200 + code 非 0 的 JSON——
+  // 按响应的 Content-Type 区分，不是音频就是"这一遍没读出来"
+  async function fetchWordAudio(index) {
+    const response = await fetch(
+        '/api/dictation/' + selectedChildId + '/audio?index=' + index
+            + '&interval=' + intervalSelect.value,
+        { headers: { Authorization: 'Bearer ' + token } });
+    if (response.status === 401) {
+      toLogin(sessionConfirmed ? '登录过期了，请重新登录' : '');
+      throw new Error('请先登录');
+    }
+    const contentType = response.headers.get('Content-Type') || '';
+    if (!contentType.startsWith('audio/')) {
+      throw new Error('这一遍没读出来');
+    }
+    return URL.createObjectURL(await response.blob());
+  }
+
+  // 当前词的读音：预取好的直接用（合成延迟被上一个词的播放盖住），
+  // 没有就现取；取不到这一遍没声音——退倒计时兜底，拼音还挂在屏上
+  async function startWordAudio() {
+    stopCountdown();
+    stopAudioPlayback();
+    replayWordButton.hidden = false;
+    countdownBar.hidden = true;     // 音频本身就是节拍器，细条让位
+    const index = state.currentIndex;
+    try {
+      let wordUrl;
+      if (prefetchedIndex === index && nextWordUrl) {
+        wordUrl = nextWordUrl;
+        nextWordUrl = null;
+        prefetchedIndex = -1;
+      } else {
+        if (nextWordUrl) {
+          URL.revokeObjectURL(nextWordUrl);
+          nextWordUrl = null;
+          prefetchedIndex = -1;
+        }
+        wordUrl = await fetchWordAudio(index);
+      }
+      if (state == null || state.finished || state.currentIndex !== index) {
+        URL.revokeObjectURL(wordUrl);   // 等合成那会儿这场听写变了：这份读音不作数
+        return;
+      }
+      if (currentWordUrl) URL.revokeObjectURL(currentWordUrl);
+      currentWordUrl = wordUrl;
+      pacingByAudio = true;
+      audioElement.src = wordUrl;
+      await audioElement.play();
+      prefetchNextWord();
+    } catch (error) {
+      // 读音没出来：这一词家长照拼音念，倒计时接节奏——听写照样走
+      pacingByAudio = false;
+      replayWordButton.hidden = true;
+      countdownBar.hidden = false;
+      startCountdown();
+    }
+  }
+
+  // 预取下一个词的读音：提前合成完，词与词之间不空拍
+  async function prefetchNextWord() {
+    const nextIndex = state.currentIndex + 1;
+    if (state.finished || nextIndex >= state.total) return;
+    try {
+      const url = await fetchWordAudio(nextIndex);
+      if (state == null || state.finished || state.currentIndex + 1 !== nextIndex) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      if (nextWordUrl) URL.revokeObjectURL(nextWordUrl);
+      nextWordUrl = url;
+      prefetchedIndex = nextIndex;
+    } catch (error) {
+      // 预取失败不补：真到那个词再试，还有倒计时兜底
+    }
+  }
+
+  // 词的读音播完（含尾停顿）：推下一个词——与倒计时到点走的是同一个接口
+  audioElement.addEventListener('ended', async () => {
+    if (!pacingByAudio) return;
+    pacingByAudio = false;
+    try {
+      state = await jsonPost('/api/dictation/' + selectedChildId + '/next', {});
+      render();
+    } catch (error) {
+      alert(error.message);
+      refreshState();   // 状态以服务端为准，重渲染后接着走
+    }
+  });
+
+  // 重听当前词：读音不是答案，不设限；"报、停、报、停"从头再走一遍
+  replayWordButton.addEventListener('click', () => {
+    if (pacingByAudio) {
+      audioElement.currentTime = 0;
+      audioElement.play();
+    }
+  });
+
+  function stopAudioPlayback() {
+    pacingByAudio = false;
+    audioElement.pause();
+  }
+
+  // 清场：音频停、对象 URL 释放（blob 不 revoke 会一直占内存）
+  function clearAudioUrls() {
+    stopAudioPlayback();
+    if (currentWordUrl) { URL.revokeObjectURL(currentWordUrl); currentWordUrl = null; }
+    if (nextWordUrl) { URL.revokeObjectURL(nextWordUrl); nextWordUrl = null; }
+    prefetchedIndex = -1;
+    replayWordButton.hidden = true;
+    countdownBar.hidden = false;
+  }
+
   intervalSelect.addEventListener('change', () => {
-    // 记住这家习惯的节奏；当前词的倒计时从头再走
+    // 记住这家习惯的节奏
     localStorage.setItem('ziwen-dictation-interval', intervalSelect.value);
-    if (state != null && !state.finished) {
+    // 当前词的停顿已烘焙进音频数据，中途换不动：新间隔下一词起算。
+    // 预取那份是按旧间隔拼的，作废；倒计时兜底的词，新节奏立即生效
+    if (nextWordUrl) {
+      URL.revokeObjectURL(nextWordUrl);
+      nextWordUrl = null;
+      prefetchedIndex = -1;
+    }
+    if (state != null && !state.finished && !pacingByAudio) {
       startCountdown();
     }
   });
 
   // ===== 报词中途放弃：与答案页的"结束"同一个接口，代价不同——中途结束没有答案页 =====
   abortSessionButton.addEventListener('click', async () => {
-    stopCountdown();   // 先停表：家长在确认框上犹豫多久，倒计时都不能把词偷偷报下去
+    stopCountdown();     // 先停表：家长在确认框上犹豫多久，倒计时都不能把词偷偷报下去
+    audioElement.pause();  // 音频同理：犹豫多久都不许出声
     if (!confirm('中途结束就没有答案页可对了，这场作废。确定结束吗？')) {
-      if (state != null && !state.finished) startCountdown();   // 反悔了，按原节奏接着走
+      // 反悔了，按原节奏接着走：音频带节奏的从暂停处续播，倒计时的重新走表
+      if (pacingByAudio) {
+        audioElement.play();
+      } else if (state != null && !state.finished) {
+        startCountdown();
+      }
       return;
     }
     try {
