@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.tong.ziwen.common.AuthAttributes;
 import com.tong.ziwen.common.Response;
 import com.tong.ziwen.ai.dto.ChatWindow;
-import com.tong.ziwen.ai.dto.ChildCreateRequest;
+import com.tong.ziwen.ai.request.ChildCreateRequest;
 import com.tong.ziwen.ai.dto.ChildProfile;
 import com.tong.ziwen.ai.service.UserService;
 import com.tong.ziwen.ai.store.DictationStateStore;

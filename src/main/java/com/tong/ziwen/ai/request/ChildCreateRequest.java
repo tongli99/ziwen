@@ -1,4 +1,4 @@
-package com.tong.ziwen.ai.dto;
+package com.tong.ziwen.ai.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;

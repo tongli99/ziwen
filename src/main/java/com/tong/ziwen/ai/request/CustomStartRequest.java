@@ -1,6 +1,8 @@
-package com.tong.ziwen.ai.dto;
+package com.tong.ziwen.ai.request;
 
 import java.util.List;
+
+import com.tong.ziwen.ai.dto.DictationWord;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;

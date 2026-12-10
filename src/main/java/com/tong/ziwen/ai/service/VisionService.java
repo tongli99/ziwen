@@ -2,6 +2,7 @@ package com.tong.ziwen.ai.service;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,13 +20,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tong.ziwen.ai.config.AiProperties;
 import com.tong.ziwen.ai.dto.DictationWord;
+import com.tong.ziwen.ai.dto.VisionPhoto;
 
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * 视觉模型客户端：直连 OpenAI 兼容的 {@code POST /chat/completions}，
- * 图片走 data URL（base64）。当前用途是听写开场——老师发的听写单拍一张，
- * {@link #recognizeWordList} 认出词语列表（连拼音一起），填进家长确认框。
+ * 图片走 data URL（base64）。同一份"可选能力"契约、两个用途：
+ * 开考读题单——{@link #recognizeWordList} 认听写单上的词表（连拼音一起），填进家长确认框；
+ * 交卷改卷子——{@link #recognizeAnswerSheet} 逐格认出答卷上写了什么字。
  */
 @Slf4j
 @Component
@@ -45,6 +48,24 @@ public class VisionService {
             {"words":[{"text":"太阳","pinyin":"tài yáng"},{"text":"天空","pinyin":"tiān kōng"}]}
             拼音用带声调的写法；照片上印了拼音就照抄，没印就按普通话标。
             词语本身不要带序号或标点；看不清的跳过，不要猜。
+            """;
+
+    /**
+     * 答卷 OCR 提示词（v0.6.2 起）。%s 处填"1. 天空"式编号词表，约定位置。
+     * 两条关键指令：写错的字照实认（不替娃改对），认不出写 null。多张照片是同一份答卷的几页。
+     */
+    private static final String ANSWER_SHEET_PROMPT = """
+            照片是小学生听写的答卷，可能有一张或多张（一页写不下分几张拍）。
+            听写的词按顺序是：
+            %s
+            请把全部照片当成同一份答卷，按上面的顺序，认出每个位置实际写的字。
+            严格只输出 JSON 数组，数组第 1 项就是第 1 个词写在答卷上的字，
+            依此类推，例如：
+            ["天空","大阳",null]
+            规则：
+            - 写错的字也要照实认成写出来的样子，不要替孩子改成正确的字
+            - 这个位置空着没写、看不清、涂改得认不出：写 null，不要顺着词表猜
+            - 认出的内容只写汉字本身，不带序号、标点、拼音
             """;
 
     private final RestClient restClient;
@@ -80,7 +101,8 @@ public class VisionService {
             return List.of();
         }
         try {
-            String content = request(WORD_LIST_PROMPT, imageBytes, contentType);
+            String content = request(WORD_LIST_PROMPT,
+                    List.of(new VisionPhoto(imageBytes, contentType)));
             return WordlistParsing.parseWordList(content);
         } catch (Exception e) {
             log.warn("视觉模型认词表失败，家长手动输入：{}", e.getMessage());
@@ -89,7 +111,42 @@ public class VisionService {
     }
 
     /**
-     * 发多模态请求，抽出回答文本。
+     * 认答卷照片（可多张，一页写不下连拍几张就是列表多个元素）：按词表顺序认出
+     * 每格实际写的字，返回与词表<b>按位置对齐</b>的列表，长度恒等于词数，
+     * 没认出来的位置是 null。
+     */
+    public List<String> recognizeAnswerSheet(List<VisionPhoto> photos,
+                                             List<String> expectedTexts) {
+        // Collections.nCopies 不收 null 元素，全 null 兜底列表自己摆
+        List<String> allUnknown = new ArrayList<>(expectedTexts.size());
+        for (int i = 0; i < expectedTexts.size(); i++) {
+            allUnknown.add(null);
+        }
+        if (!available() || photos.isEmpty()) {
+            return allUnknown;
+        }
+        try {
+            String prompt = ANSWER_SHEET_PROMPT.formatted(numberedWordList(expectedTexts));
+            log.debug("视觉模型提示词:{}", prompt);
+            String content = request(prompt, photos);
+            return AnswerSheetParsing.parseAndAlign(content, expectedTexts.size());
+        } catch (Exception e) {
+            log.warn("视觉模型认答卷失败，这场全部交家长：{}", e.getMessage());
+            return allUnknown;
+        }
+    }
+
+    /** 词表编号成"1. 天空"一列：答卷认字的位置约定全靠这份编号。 */
+    private static String numberedWordList(List<String> texts) {
+        StringBuilder numbered = new StringBuilder();
+        for (int i = 0; i < texts.size(); i++) {
+            numbered.append(i + 1).append(". ").append(texts.get(i)).append('\n');
+        }
+        return numbered.toString();
+    }
+
+    /**
+     * 发多模态请求，抽出回答文本。多张照片就是 content 数组里多个 image_url 段
      * 发送格式：
      * {
      *   "model": "qwen4-max",                    ← payload（LinkedHashMap）
@@ -99,7 +156,7 @@ public class VisionService {
      *       "content": [
      *         { "type": "text",                    ← textPart
      *           "text": "照片是一份小学听写词表……" },
-     *         { "type": "image_url",               ← imagePart
+     *         { "type": "image_url",               ← imagePart，每张照片一段
      *           "image_url": {                     ← 嵌套的第二层 Map.of
      *             "url": "data:image/jpeg;base64,..." } }
      *       ]
@@ -111,16 +168,19 @@ public class VisionService {
      * 如果RestClient 按响应的 Content-Type 挑转换器，Jackson 只认 JSON 类型，
      * 标错类型直接抛 "Error while extracting response"。模型明明答了，我们拿不到。
      */
-    private String request(String prompt, byte[] imageBytes, String contentType) throws Exception {
+    private String request(String prompt, List<VisionPhoto> photos) throws Exception {
         AiProperties.Vision vision = properties.getVision();
-        String dataUrl = "data:" + imageMediaType(contentType) + ";base64,"
-                + Base64.getEncoder().encodeToString(imageBytes);
 
-        Map<String, Object> textPart = Map.of("type", "text", "text", prompt);
-        Map<String, Object> imagePart = Map.of(
-                "type", "image_url", "image_url", Map.of("url", dataUrl));
+        List<Map<String, Object>> contentParts = new ArrayList<>();
+        contentParts.add(Map.of("type", "text", "text", prompt));
+        for (VisionPhoto photo : photos) {
+            String dataUrl = "data:" + imageMediaType(photo.contentType()) + ";base64,"
+                    + Base64.getEncoder().encodeToString(photo.bytes());
+            contentParts.add(Map.of(
+                    "type", "image_url", "image_url", Map.of("url", dataUrl)));
+        }
         Map<String, Object> userMessage = Map.of(
-                "role", "user", "content", List.of(textPart, imagePart));
+                "role", "user", "content", contentParts);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", vision.getModelName());
         payload.put("messages", List.of(userMessage));

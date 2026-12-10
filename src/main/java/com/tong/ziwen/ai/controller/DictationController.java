@@ -1,6 +1,7 @@
 package com.tong.ziwen.ai.controller;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.http.MediaType;
@@ -16,10 +17,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.tong.ziwen.ai.dto.CustomStartRequest;
-import com.tong.ziwen.ai.dto.DictationStartRequest;
+import com.tong.ziwen.ai.request.CustomStartRequest;
+import com.tong.ziwen.ai.request.DictationOverrideRequest;
+import com.tong.ziwen.ai.request.DictationStartRequest;
 import com.tong.ziwen.ai.dto.DictationView;
 import com.tong.ziwen.ai.dto.DictationWord;
+import com.tong.ziwen.ai.dto.VisionPhoto;
 import com.tong.ziwen.ai.service.DictationService;
 import com.tong.ziwen.ai.service.HanziService;
 import com.tong.ziwen.ai.service.VisionService;
@@ -31,9 +34,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 听写接口：两种开场（按课听字 / 家长词表）→ 报词推进到完场出答案页，
- * "重新听"再来一轮、"结束"清场回入口；外加断线恢复的"问一句当前状态"
- * 和词表照片识别（无状态的 OCR 口，连拼音一起认）。
+ * 听写接口：两种开场（按课听字 / 家长词表）→ 报词推进到完场出答案页 →
+ * 拍答卷交卷判分 → 结果页家长改判，"重新听"再来一轮、"结束"清场回入口；
+ * 外加断线恢复的"问一句当前状态"和词表照片识别（无状态的 OCR 口，连拼音一起认）。
  *
  * <p>家长 id 一律取自登录态（{@code @RequestAttribute}），娃 id 沿娃→家长 归属链校验
  * 归属校验在服务层入口统一做。</p>
@@ -122,6 +125,42 @@ public class DictationController {
             @PathVariable long childId) {
         dictationService.end(parentId, childId);
         return Response.ok(null);
+    }
+
+    /**
+     * 交卷判分（v0.6.2 起）：娃写好的那几页拍下来传上来（可多张，一页写不下连拍几张），逐词当场判对/错/存疑，成绩立出。
+     * 照片不传或视觉没配置时，全部标存疑，家长自己点。
+     */
+    @PostMapping("/{childId}/submit")
+    public Response<DictationView> submit(
+            @RequestAttribute(AuthAttributes.PARENT_ID) long parentId,
+            @PathVariable long childId,
+            @RequestParam(value = "photos", required = false) List<MultipartFile> photos) {
+        List<VisionPhoto> answerPhotos = new ArrayList<>();
+        if (photos != null) {
+            for (MultipartFile photo : photos) {
+                if (photo == null || photo.isEmpty()) {
+                    continue;
+                }
+                try {
+                    answerPhotos.add(new VisionPhoto(
+                            photo.getBytes(), photo.getContentType()));
+                } catch (IOException e) {
+                    throw new BizException("照片没读到，重拍一张试试");
+                }
+            }
+        }
+        return Response.ok(dictationService.submit(parentId, childId, answerPhotos));
+    }
+
+    /** 家长改判：存疑的落定、纠正。家长的结论独立一列，机器判不改写。 */
+    @PostMapping("/{childId}/override")
+    public Response<DictationView> override(
+            @RequestAttribute(AuthAttributes.PARENT_ID) long parentId,
+            @PathVariable long childId,
+            @Valid @RequestBody DictationOverrideRequest request) {
+        return Response.ok(dictationService.overrideVerdict(
+                parentId, childId, request.getWordIndex(), request.getVerdict()));
     }
 
     /**

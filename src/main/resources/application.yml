@@ -16,8 +16,9 @@ spring:
       # 脚本位置显式写出（与默认值相同）：执行哪些脚本、什么顺序，一眼可见
       schema-locations: classpath:schema.sql
       data-locations: classpath:data.sql
-  # 听写词表照片上传（v0.6 起）：Boot 默认 1MB，手机随手一拍就超，
-  # 放宽到 10MB / 单请求 12MB。照片认完即弃，不落盘，不会积占磁盘
+  # 听写照片上传（v0.6 起）：词表照片认词、答卷照片判分（v0.6.2 起）都走这个口。
+  # Boot 默认 1MB，手机随手一拍就超，放宽到 10MB / 单请求 12MB。
+  # 照片用完即弃，不落盘，不会积占磁盘
   servlet:
     multipart:
       max-file-size: 10MB
@@ -75,6 +76,8 @@ ai:
   # 登录认证（v0.5 起）：token 存 Redis、滑动过期，校验一次续一次
   auth:
     token-ttl: 7d   #连续 7 天不打开字问，登录态自动失效，需重新登录
+  # 视觉模型（v0.6 起，可选）：两个用途——拍词表认词、拍答卷判分（v0.6.2 起）。
+  # 留空即未启用：词表照片认不出、判分全标存疑，功能不缺
   vision:
     base-url: ${AI_VISION_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
     api-key: ${AI_VISION_API_KEY:}

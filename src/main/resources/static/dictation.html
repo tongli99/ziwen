@@ -75,6 +75,36 @@
     .answer { min-width: 84px; padding: 10px 8px; border: 1px solid #e5dcc9; border-radius: 10px; background: #fdfbf6; text-align: center; }
     .answer b { display: block; font-size: 22px; color: #4a3b2a; }
     .answer em { display: block; font-style: normal; font-size: 12px; color: #9a8f80; margin-top: 4px; }
+    /* 判分结果页（v0.6.2）：逐词结论 + 家长改判，机器默认、人工例外 */
+    .verdict {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+      border: 1px solid #e5dcc9; border-radius: 10px; background: #fdfbf6; margin-bottom: 8px;
+    }
+    .verdict .word { min-width: 88px; }
+    .verdict .word b { display: block; font-size: 20px; color: #4a3b2a; }
+    .verdict .word em { display: block; font-style: normal; font-size: 12px; color: #9a8f80; }
+    .verdict .detail { flex: 1; min-width: 0; }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; color: #fff; }
+    .badge.correct { background: #6b8e4e; }
+    .badge.wrong { background: #c0664f; }
+    .badge.uncertain { background: #c9a659; }
+    .by-parent { font-size: 12px; color: #b8863b; margin-left: 6px; }
+    .recognized { display: block; font-size: 12px; color: #9a8f80; margin-top: 3px; }
+    .mark {
+      padding: 8px 14px; border: 1px solid #ddd2c2; border-radius: 8px;
+      background: #fff; font-size: 14px; color: #6b5d49; cursor: pointer; margin-left: 6px;
+    }
+    .mark.correct.active { border-color: #6b8e4e; background: #e8f0de; color: #3d5226; font-weight: 600; }
+    .mark.wrong.active { border-color: #c0664f; background: #f6e3dc; color: #8f4634; font-weight: 600; }
+    /* 暂存的照片：拍一张挂一张，凑齐几页再一起判 */
+    .staged { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+    .shot { position: relative; }
+    .shot img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid #e5dcc9; display: block; }
+    .shot button {
+      position: absolute; top: -7px; right: -7px; width: 22px; height: 22px;
+      border: none; border-radius: 50%; background: #c0664f; color: #fff;
+      font-size: 13px; line-height: 22px; padding: 0; cursor: pointer;
+    }
     [hidden] { display: none; }
   </style>
 </head>
@@ -83,7 +113,7 @@
   <header>
     <a class="back" href="/">← 回聊天</a>
     <h1>听写模式</h1>
-    <p>选一份词表开考，到点自动报词，娃在纸上写</p>
+    <p>选一份词表开考，到点自动报词；写完拍一张，当场判分</p>
   </header>
 
   <!-- 入口：选娃 + 两种开场（按课听字 / 家长词表） -->
@@ -132,10 +162,30 @@
 
     <div id="finishBody" hidden>
       <h2>听写完毕</h2>
-      <p class="tip">娃把本子拿来，对着这一份对答案。</p>
+      <p class="tip">娃把本子拿来，对着这一份对答案；或拍下来当场判分。</p>
       <div id="answerList" class="answers"></div>
       <button id="replay" class="primary" type="button">重新听一遍</button>
       <button id="endSession" class="ghost" type="button">结束这场</button>
+
+      <hr class="divider">
+      <h2>拍答卷，自动判分</h2>
+      <p class="tip" id="judgeHint"></p>
+      <!-- 手机相机一次拍一张、微信浏览器选不了多张：拍一张挂一张、凑齐几页再一起判 -->
+      <button id="submitSheet" class="ghost" type="button">拍答卷照片</button>
+      <input type="file" id="sheetPhoto" accept="image/*" capture="environment" multiple hidden>
+      <div id="stagedPhotos" class="staged"></div>
+      <button id="submitJudge" class="primary" type="button" hidden>开始判分</button>
+      <button id="submitNoPhoto" class="ghost" type="button">不拍照，全部存疑</button>
+    </div>
+
+    <!-- 判分结果页：逐词结论当场出，家长只点不服的（机器默认、人工例外） -->
+    <div id="judgeBody" hidden>
+      <h2>判分结果</h2>
+      <p class="tip" id="judgeSummary"></p>
+      <div id="verdictList"></div>
+      <p class="tip">觉得判得不对就点"对/错"改判；存疑的是机器没认出来的，对着纸面点一下。再点一下同一个取消改判，家长判过的格子带"家长改"标记。</p>
+      <!-- 点名去处：这场占着页面（改判可续），不点破家长不知道下一场从哪儿开 -->
+      <button id="endJudgedSession" class="primary" type="button">结束这场，回开场页</button>
     </div>
   </section>
 </div>
@@ -164,6 +214,16 @@
   const abortSessionButton = document.getElementById('abortSession');
   const replayWordButton = document.getElementById('replayWord');
   const countdownBar = document.getElementById('countdownBar');
+  const judgeBody = document.getElementById('judgeBody');
+  const judgeHint = document.getElementById('judgeHint');
+  const judgeSummary = document.getElementById('judgeSummary');
+  const verdictListBox = document.getElementById('verdictList');
+  const submitSheetButton = document.getElementById('submitSheet');
+  const sheetPhotoInput = document.getElementById('sheetPhoto');
+  const stagedPhotosBox = document.getElementById('stagedPhotos');
+  const submitJudgeButton = document.getElementById('submitJudge');
+  const submitNoPhotoButton = document.getElementById('submitNoPhoto');
+  const endJudgedSessionButton = document.getElementById('endJudgedSession');
 
   // ===== 应用状态：一切以服务端 view 为准，页面刷新后从它恢复 =====
   let children = [];
@@ -180,6 +240,9 @@
   let nextWordUrl = null;      // 预取的下一个词读音：读音不是答案，泄不了题
   let prefetchedIndex = -1;    // 预取那份对应的词下标，对不上就作废
   let pacingByAudio = false;   // 当前词是否由音频带节奏（false = 倒计时在兜底）
+  // ===== 交卷照片暂存（v0.6.2）：拍一张挂一张，凑齐几页再一起判 =====
+  let stagedPhotos = [];       // [{file, url}]，url 是本地预览用的对象 URL
+  const MAX_SUBMIT_PHOTOS = 4; // 与服务端同一上限，前端先拦一道
   const token = localStorage.getItem('ziwen-token');
 
   // ===== API 封装：与聊天页同一套约定（401 回登录页、业务错误抛文案） =====
@@ -308,6 +371,7 @@
     if (!state) {
       stopCountdown();     // 换娃或结束清场后，旧倒计时不能再跳
       clearAudioUrls();    // 音频同理：停声、释放对象 URL
+      clearStagedPhotos(); // 暂存的照片同理：判分页不在了，预览 URL 一起释放
       if (hasChild) {
         startCustomButton.disabled = parseWords(wordListInput.value).length === 0;
         startByLessonButton.disabled = selectedLesson == null;
@@ -315,7 +379,12 @@
       return;
     }
     if (state.finished) {
-      renderFinish();
+      // 判过分看结果页，没判分还在答案页——判分结果跟着会话存，刷新回来接着改
+      if (state.results.length > 0) {
+        renderJudge();
+      } else {
+        renderFinish();
+      }
     } else {
       renderPlay();
     }
@@ -339,6 +408,7 @@
     }
     playBody.hidden = false;
     finishBody.hidden = true;
+    judgeBody.hidden = true;
     // 两套报词引擎同一条状态机：语音可用走音频（音频本身就是节拍器），
     // 没配语音退回拼音 + 倒计时（v0.6 的走法）
     if (state.audioAvailable) {
@@ -355,8 +425,13 @@
     clearAudioUrls();   // 完场收声：服务端已关读音口，页面这边也停干净
     playBody.hidden = true;
     finishBody.hidden = false;
+    judgeBody.hidden = true;
     progressText.textContent = lessonLabel(state.lessonNo) + ' · 全部报完';
     progressFill.style.width = '100%';
+    // 判分入口随视觉可用性给说法：没配就只有"全部存疑"一条路，别让家长白拍
+    judgeHint.textContent = state.visionAvailable
+        ? '把娃写完的这几页拍下来，一页写不下就连拍几张，每个词当场判对错；判错的、机器看不清的，回头可以点着改。'
+        : '没配视觉模型，拍照也不会自动判：点"不拍照，全部存疑"，对着纸面自己点。';
     // 答案页：全部词和拼音此刻才放出——报完之前它们一直留在服务端
     answerListBox.innerHTML = '';
     for (const word of state.words) {
@@ -370,6 +445,174 @@
       answerListBox.appendChild(item);
     }
   }
+
+  // ===== 判分结果页：逐词结论 + 家长改判 =====
+  function renderJudge() {
+    stopCountdown();
+    clearAudioUrls();
+    clearStagedPhotos();   // 已判分：暂存的照片用不上了，预览 URL 释放
+    playBody.hidden = true;
+    finishBody.hidden = true;
+    judgeBody.hidden = false;
+    progressText.textContent = lessonLabel(state.lessonNo) + ' · 判分完毕';
+    progressFill.style.width = '100%';
+
+    // 计数看最终结论：家长点过的听家长的，没点的用机器判
+    const counts = { CORRECT: 0, WRONG: 0, UNCERTAIN: 0 };
+    for (const result of state.results) {
+      counts[result.parentVerdict || result.verdict]++;
+    }
+    judgeSummary.textContent = '对 ' + counts.CORRECT + ' · 错 ' + counts.WRONG
+        + ' · 存疑 ' + counts.UNCERTAIN;
+
+    verdictListBox.innerHTML = '';
+    state.results.forEach((result, index) => {
+      const row = document.createElement('div');
+      row.className = 'verdict';
+
+      const wordBox = document.createElement('div');
+      wordBox.className = 'word';
+      const hanzi = document.createElement('b');
+      hanzi.textContent = result.word;
+      const pinyin = document.createElement('em');
+      // 判分结果与词表按下标一一对齐，拼音取词表那份
+      pinyin.textContent = (state.words[index] || {}).pinyin || '';
+      wordBox.append(hanzi, pinyin);
+
+      const detail = document.createElement('div');
+      detail.className = 'detail';
+      const effective = result.parentVerdict || result.verdict;
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + effective.toLowerCase();
+      badge.textContent = { CORRECT: '对', WRONG: '错', UNCERTAIN: '存疑' }[effective];
+      detail.appendChild(badge);
+      if (result.parentVerdict) {
+        const byParent = document.createElement('span');
+        byParent.className = 'by-parent';
+        byParent.textContent = '家长改';
+        detail.appendChild(byParent);
+      }
+      const recognizedLine = document.createElement('span');
+      recognizedLine.className = 'recognized';
+      if (result.recognized == null) {
+        recognizedLine.textContent = '机器没认出来';
+      } else if (result.recognized !== result.word) {
+        // 感知如实留证：机器认成了什么，家长对着纸面一眼能核
+        recognizedLine.textContent = '机器认成了"' + result.recognized + '"';
+      }
+      detail.appendChild(recognizedLine);
+
+      row.append(wordBox, detail,
+          markButton(result, index, 'CORRECT', '对', 'correct'),
+          markButton(result, index, 'WRONG', '错', 'wrong'));
+      verdictListBox.appendChild(row);
+    });
+  }
+
+  // 一个改判键：点没亮的设家长判，点已亮的取消（退回机器判）
+  function markButton(result, index, verdict, label, styleName) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const active = result.parentVerdict === verdict;
+    button.className = 'mark ' + styleName + (active ? ' active' : '');
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      try {
+        state = await jsonPost('/api/dictation/' + selectedChildId + '/override', {
+          wordIndex: index,
+          verdict: active ? null : verdict
+        });
+        render();
+      } catch (error) {
+        alert(error.message);
+        refreshState();   // 状态以服务端为准，重渲染回到真实的判分
+      }
+    });
+    return button;
+  }
+
+  // ===== 交卷判分：拍一张挂一张、凑齐几页再一起判；不拍照（或没配视觉）全部标存疑 =====
+  submitSheetButton.addEventListener('click', () => sheetPhotoInput.click());
+
+  sheetPhotoInput.addEventListener('change', () => {
+    // 选了几张挂几张（支持多选的浏览器一次选齐；只能单选的手机逐张连拍）
+    for (const file of sheetPhotoInput.files) {
+      if (stagedPhotos.length >= MAX_SUBMIT_PHOTOS) break;
+      stagedPhotos.push({ file: file, url: URL.createObjectURL(file) });
+    }
+    sheetPhotoInput.value = '';   // 同一张想重拍：value 清了才能再次触发 change
+    renderStagedPhotos();
+  });
+
+  // 暂存区：缩略图 + 删除键。拍糊了当场点掉重拍，别等判完才发现
+  function renderStagedPhotos() {
+    stagedPhotosBox.innerHTML = '';
+    stagedPhotos.forEach((shot, index) => {
+      const cell = document.createElement('div');
+      cell.className = 'shot';
+      const image = document.createElement('img');
+      image.src = shot.url;
+      const dropButton = document.createElement('button');
+      dropButton.type = 'button';
+      dropButton.textContent = '×';
+      dropButton.title = '删掉这张';
+      dropButton.addEventListener('click', () => {
+        URL.revokeObjectURL(shot.url);
+        stagedPhotos.splice(index, 1);
+        renderStagedPhotos();
+      });
+      cell.append(image, dropButton);
+      stagedPhotosBox.appendChild(cell);
+    });
+    // 拍第一张之前是"拍答卷照片"，之后变"再拍一张"；满 4 张先停（服务端也拦）
+    submitSheetButton.textContent = stagedPhotos.length === 0 ? '拍答卷照片' : '再拍一张';
+    submitSheetButton.disabled = stagedPhotos.length >= MAX_SUBMIT_PHOTOS;
+    submitJudgeButton.hidden = stagedPhotos.length === 0;
+    submitJudgeButton.textContent = '开始判分（' + stagedPhotos.length + ' 张）';
+  }
+
+  function clearStagedPhotos() {
+    for (const shot of stagedPhotos) URL.revokeObjectURL(shot.url);
+    stagedPhotos = [];
+    renderStagedPhotos();
+  }
+
+  submitJudgeButton.addEventListener('click', async () => {
+    submitJudgeButton.disabled = true;
+    submitSheetButton.disabled = true;
+    submitNoPhotoButton.disabled = true;
+    submitJudgeButton.textContent = '正在判分…';
+    try {
+      const formData = new FormData();
+      for (const shot of stagedPhotos) {
+        formData.append('photos', shot.file);
+      }
+      state = await api('/api/dictation/' + selectedChildId + '/submit', { method: 'POST', body: formData });
+      render();   // 判分成功 → renderJudge 里清空暂存
+    } catch (error) {
+      alert(error.message);
+      refreshState();   // 交卷没成（比如张数超限）：暂存照片还在，可删可补再试
+    } finally {
+      submitJudgeButton.disabled = false;
+      submitNoPhotoButton.disabled = false;
+      renderStagedPhotos();   // 按暂存现状把按钮摆正（失败时照片都在）
+    }
+  });
+
+  submitNoPhotoButton.addEventListener('click', async () => {
+    submitNoPhotoButton.disabled = true;
+    submitNoPhotoButton.textContent = '正在出结果…';
+    try {
+      state = await jsonPost('/api/dictation/' + selectedChildId + '/submit', {});
+      render();
+    } catch (error) {
+      alert(error.message);
+      refreshState();
+    } finally {
+      submitNoPhotoButton.disabled = false;
+      submitNoPhotoButton.textContent = '不拍照，全部存疑';
+    }
+  });
 
   async function refreshState() {
     try {
@@ -605,7 +848,7 @@
     }
   });
 
-  endSessionButton.addEventListener('click', async () => {
+  async function endSession() {
     try {
       await api('/api/dictation/' + selectedChildId, { method: 'DELETE' });
       state = null;
@@ -613,7 +856,11 @@
     } catch (error) {
       alert(error.message);
     }
-  });
+  }
+
+  // 答案页和判分结果页共用一个"结束这场"：清掉状态回入口
+  endSessionButton.addEventListener('click', endSession);
+  endJudgedSessionButton.addEventListener('click', endSession);
 
   // ===== 启动：先问一句"进行到哪一步了"——刷新页面也能接着报 =====
   (async function init() {

@@ -9,6 +9,9 @@ import com.tong.ziwen.ai.dto.DictationState;
 import com.tong.ziwen.ai.dto.DictationView;
 import com.tong.ziwen.ai.dto.DictationWord;
 import com.tong.ziwen.ai.dto.HanziEntry;
+import com.tong.ziwen.ai.dto.VisionPhoto;
+import com.tong.ziwen.ai.dto.WordResult;
+import com.tong.ziwen.ai.dto.WordVerdict;
 import com.tong.ziwen.ai.store.DictationStateStore;
 import com.tong.ziwen.ai.tts.TtsClient;
 import com.tong.ziwen.ai.tts.WavAssembler;
@@ -17,9 +20,9 @@ import com.tong.ziwen.common.exception.BizException;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 听写开场与报词推进：两种开场收敛成一份条目清单，之后页面自动推进。
- * 语音可用时读音放完即推下一个（v0.6.1），否则倒计时到点推；
- * 报完最后一个词出答案页，"重新听"同一份词表从头再来一轮。
+ * 听写开场与报词推进、交卷判分与家长改判：两种开场收敛成一份条目清单，
+ * 之后页面自动推进；语音可用时读音放完即推下一个（v0.6.1），否则倒计时到点推；
+ * 报完最后一个词出答案页，拍答卷交卷当场判分（v0.6.2），家长只点不服的词。
  */
 @Service
 @RequiredArgsConstructor
@@ -32,11 +35,16 @@ public class DictationService {
     private static final int MIN_INTERVAL_MILLIS = 4000;
     private static final int MAX_INTERVAL_MILLIS = 15000;
 
+    /** 一次交卷最多几张照片：一页写不下分两页、正反四张封顶——防把十几次快照全塞进来。 */
+    private static final int MAX_SUBMIT_PHOTOS = 4;
+
     private final HanziService hanziService;
     private final UserService userService;
     private final DictationStateStore stateStore;
     private final PinyinFiller pinyinFiller;
     private final TtsClient ttsClient;
+    private final VisionService visionService;
+    private final DictationJudge dictationJudge;
 
     /**
      * 按课听字：从生字表取该课全部生字建条目（带拼音）。
@@ -136,12 +144,14 @@ public class DictationService {
     /**
      * 重新听一遍：同一场、同一份词表，游标归零从头再报。
      * 答案页上"重新听"按钮的背后。娃没跟上的这场，紧接着原样再来一轮。
+     * 判分结果一并清空：那是"这一轮"的成绩，新一轮从头再判。
      */
     public DictationView restart(long parentId, long childId) {
         userService.requireOwnedChild(parentId, childId);
         DictationState state = requireState(parentId, childId);
         state.setCurrentIndex(0);
         state.setFinished(false);
+        state.getResults().clear();
         stateStore.save(parentId, childId, state);
         return viewOf(state);
     }
@@ -187,6 +197,59 @@ public class DictationService {
         return audio;
     }
 
+    /**
+     * 交卷判分：报完的一场，娃写好的那几页拍下来传上来（可多张，可选），逐词当场判出对/错/存疑。
+     */
+    public DictationView submit(long parentId, long childId, List<VisionPhoto> photos) {
+        userService.requireOwnedChild(parentId, childId);
+        DictationState state = requireState(parentId, childId);
+        if (!state.isFinished()) {
+            throw new BizException("还没报完，先让娃写完这场再交卷");
+        }
+        if (!state.getResults().isEmpty()) {
+            throw new BizException("这场已经判过分了，要改点结果页上的对/错");
+        }
+        if (photos.size() > MAX_SUBMIT_PHOTOS) {
+            throw new BizException("一次最多传%d张，挑写满了的页拍".formatted(MAX_SUBMIT_PHOTOS));
+        }
+        List<String> expectedTexts = state.getWords().stream()
+                .map(DictationWord::text)
+                .toList();
+        List<String> recognizedTexts = visionService.recognizeAnswerSheet(
+                photos, expectedTexts);
+        state.setResults(dictationJudge.judge(state.getWords(), recognizedTexts));
+        stateStore.save(parentId, childId, state);
+        return viewOf(state);
+    }
+
+    /**
+     * 家长改判：对着纸面点出"判错"的那个词。家长的结论独立落一列（parentVerdict）。
+     * 机器判不改写，机器判了什么、家长改了什么，区分开来。
+     *
+     * <p>存疑的词点一下是落定，机器判了的点一下是改判，同一个口。
+     * verdict 传 null 是取消改判（退回机器判）。</p>
+     */
+    public DictationView overrideVerdict(long parentId, long childId, int wordIndex,
+                                         WordVerdict parentVerdict) {
+        userService.requireOwnedChild(parentId, childId);
+        DictationState state = requireState(parentId, childId);
+        List<WordResult> results = state.getResults();
+        if (results.isEmpty()) {
+            throw new BizException("这场还没判分，先交卷");
+        }
+        if (wordIndex < 0 || wordIndex >= results.size()) {
+            throw new BizException("词序不对，刷新页面再试");
+        }
+        if (parentVerdict == WordVerdict.UNCERTAIN) {
+            throw new BizException("存疑是机器没认出来，家长只判对错");
+        }
+        WordResult previous = results.get(wordIndex);
+        results.set(wordIndex, new WordResult(previous.word(), previous.recognized(),
+                previous.verdict(), parentVerdict));
+        stateStore.save(parentId, childId, state);
+        return viewOf(state);
+    }
+
     private DictationState requireState(long parentId, long childId) {
         return stateStore.find(parentId, childId)
                 .orElseThrow(() -> new BizException("还没有开始听写，先选一课或贴一份词表"));
@@ -196,10 +259,13 @@ public class DictationService {
      * 状态 → 前端投影。
      * 报词阶段只给当前条目的拼音、words 下发空列表
      * 报完（finished）currentPinyin 收起、words 全量放出作答案页。
-     * audioAvailable 随投影带出：前端选报词引擎（音频/拼音）。
+     * audioAvailable / visionAvailable 随投影带出：前端选报词引擎（音频/拼音）、
+     * 选判分入口（拍照交卷 / 全部存疑）。
+     * 判分结果（results）只在交卷后携带，判分前恒空。
      */
     private DictationView viewOf(DictationState state) {
         boolean finished = state.isFinished();
+        boolean judged = !state.getResults().isEmpty();
         String currentPinyin = finished ? null
                 : state.getWords().get(state.getCurrentIndex()).pinyin();
         return new DictationView(
@@ -210,6 +276,8 @@ public class DictationService {
                 currentPinyin,
                 finished,
                 finished ? state.getWords() : List.of(),
-                ttsClient.available());
+                ttsClient.available(),
+                visionService.available(),
+                judged ? state.getResults() : List.of());
     }
 }

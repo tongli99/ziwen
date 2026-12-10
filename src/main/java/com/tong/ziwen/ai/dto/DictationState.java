@@ -31,4 +31,11 @@ public class DictationState {
      * 切换成"放出全量词与拼音"的答案页。"重新听"游标归零、清掉它再走一遍。
      */
     private boolean finished;
+
+    /**
+     * 判分结果（v0.6.2 起）：交卷那一刻生成，与 words 按下标一一对齐；空 = 还没交卷。
+     * 家长的改判就在里面的 parentVerdict 一列，跟着整场状态一起存取。
+     * 判到一半关页面，回来接着点，数据不丢。"重新听"清空它：只判当前一轮。
+     */
+    private List<WordResult> results = new ArrayList<>();
 }

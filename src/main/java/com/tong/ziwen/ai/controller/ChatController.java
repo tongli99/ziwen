@@ -16,7 +16,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.tong.ziwen.common.AuthAttributes;
 import com.tong.ziwen.common.Response;
-import com.tong.ziwen.ai.dto.ChatRequest;
+import com.tong.ziwen.ai.request.ChatRequest;
 import com.tong.ziwen.ai.service.ChatDispatcher;
 import com.tong.ziwen.ai.service.UserService;
 import com.tong.ziwen.ai.tool.ToolCallLimiter;

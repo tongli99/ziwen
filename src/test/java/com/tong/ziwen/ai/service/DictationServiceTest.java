@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +29,9 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import com.tong.ziwen.ai.dto.DictationState;
 import com.tong.ziwen.ai.dto.DictationView;
 import com.tong.ziwen.ai.dto.DictationWord;
+import com.tong.ziwen.ai.dto.VisionPhoto;
+import com.tong.ziwen.ai.dto.WordResult;
+import com.tong.ziwen.ai.dto.WordVerdict;
 import com.tong.ziwen.ai.store.DictationStateStore;
 import com.tong.ziwen.ai.tts.TestWavs;
 import com.tong.ziwen.ai.tts.TtsClient;
@@ -35,13 +40,15 @@ import com.tong.ziwen.common.exception.BizException;
 
 /**
  * 听写状态机测试：生字表跑真 SQLite（仓库里同一份 schema/data），状态库换
- * 内存实现（接口与实现分离的红利），归属门禁与语音合成用替身——状态机推进、
- * 报词读音拼流都无需 Redis、无需登录、无需外部服务。
+ * 内存实现（接口与实现分离的红利），归属门禁、语音合成、视觉认答卷用替身
+ * ——状态机推进、报词读音拼流、交卷判分改判都无需 Redis、无需登录、无需外部服务。
  *
  * <p>两个开场（按课听字 / 家长词表）都覆盖：前者吃生字表自带拼音，后者模拟
  * 拍照识别的真实场景——词带拼音、课序落 0；纯粘贴的词表没拼音，这正是
  * "殊途同归收敛成条目清单"设计的证据。报词推进测到完场：最后一个词的
- * next 置 finished、投影放出全量答案页，"重新听"归零再来、"结束"清场回入口。</p>
+ * next 置 finished、投影放出全量答案页。交卷判分测"机器默认、人工例外"：
+ * 认出什么判什么、认不出的标存疑当场出成绩；家长改判独立一列不改写机器判；
+ * 判分结果挂会话，刷新回来接着改；重复交卷被拒。</p>
  */
 class DictationServiceTest {
 
@@ -100,6 +107,7 @@ class DictationServiceTest {
     private HanziService hanziService;
     private UserService userService;
     private PinyinFiller pinyinFiller;
+    private VisionService visionService;
     private DictationService dictationService;
 
     @BeforeEach
@@ -119,10 +127,14 @@ class DictationServiceTest {
         // 状态机测试不真发请求
         when(pinyinFiller.fillMissing(anyList()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        // 视觉替身默认"没配置"（available=false）：投影如实带出，
+        // 交卷判分走"全部存疑"的降级路，状态机测试不真发请求
+        visionService = mock(VisionService.class);
 
         dictationService = new DictationService(
                 hanziService, userService, new MapDictationStateStore(),
-                pinyinFiller, new FakeTtsClient(true, false));
+                pinyinFiller, new FakeTtsClient(true, false),
+                visionService, new DictationJudge());
     }
 
     @Test
@@ -137,6 +149,10 @@ class DictationServiceTest {
         assertThat(view.finished()).isFalse();
         // 语音替身 available=true：投影如实带出，前端据此走音频引擎
         assertThat(view.audioAvailable()).isTrue();
+        // 视觉替身 available=false（没配置）：投影如实带出，前端判分入口走"全部存疑"
+        assertThat(view.visionAvailable()).isFalse();
+        // 没交卷不下发判分结果
+        assertThat(view.results()).isEmpty();
         // 报词中未来的词不下发：words 只在报完的答案页里才有
         assertThat(view.words()).isEmpty();
     }
@@ -349,7 +365,8 @@ class DictationServiceTest {
         // 语音没配：投影明说 audioAvailable=false（前端据此退倒计时），音频口直接拒
         DictationService noTts = new DictationService(
                 hanziService, userService, new MapDictationStateStore(),
-                pinyinFiller, new FakeTtsClient(false, false));
+                pinyinFiller, new FakeTtsClient(false, false),
+                visionService, new DictationJudge());
 
         DictationView view = noTts.startByLesson(PARENT, CHILD, 2);
         assertThat(view.audioAvailable()).isFalse();
@@ -365,11 +382,187 @@ class DictationServiceTest {
         // 不向上炸——前端这一词退倒计时，拼音还挂在屏上
         DictationService flaky = new DictationService(
                 hanziService, userService, new MapDictationStateStore(),
-                pinyinFiller, new FakeTtsClient(true, true));
+                pinyinFiller, new FakeTtsClient(true, true),
+                visionService, new DictationJudge());
         flaky.startByLesson(PARENT, CHILD, 2);
 
         assertThatThrownBy(() -> flaky.wordAudio(PARENT, CHILD, 0, 4000))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("没合成出来");
+    }
+
+    // ===== 交卷判分与家长改判（v0.6.2）：机器默认、人工例外 =====
+
+    /** 开一场自定义词表并报到完场：交卷判分测试的前置动作。 */
+    private void finishCustomSession(DictationWord... words) {
+        dictationService.startByCustomWords(PARENT, CHILD, List.of(words));
+        for (int i = 0; i < words.length; i++) {
+            dictationService.next(PARENT, CHILD);
+        }
+    }
+
+    /** 视觉替身回"全没认出来"：判分侧全部标存疑的最常见前置。 */
+    private void stubAllUnknownRecognition(int wordCount) {
+        String[] allUnknown = new String[wordCount];
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(Arrays.asList(allUnknown));
+    }
+
+    /** 答卷照片的最小形态：内容不进任何真实请求，替身只看张数。 */
+    private static List<VisionPhoto> photosOf(int count) {
+        List<VisionPhoto> photos = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            photos.add(new VisionPhoto(new byte[] {1}, "image/jpeg"));
+        }
+        return photos;
+    }
+
+    @Test
+    void submitBeforeFinishedIsRejected() {
+        dictationService.startByCustomWords(PARENT, CHILD,
+                List.of(new DictationWord("太阳", null)));
+
+        // 报词中交卷被拒：判的是娃"写完的那几页"
+        assertThatThrownBy(() -> dictationService.submit(PARENT, CHILD, photosOf(1)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("还没报完");
+    }
+
+    @Test
+    void submitJudgesEveryWordOnTheSpot() {
+        finishCustomSession(new DictationWord("天空", null),
+                new DictationWord("太阳", null),
+                new DictationWord("冬天", null));
+        when(visionService.available()).thenReturn(true);
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(Arrays.asList("天空", "大阳", null));
+
+        DictationView judged = dictationService.submit(PARENT, CHILD, photosOf(2));
+
+        // 当场全判：对/错/存疑一次出齐、成绩立出——没有"等家长确认"的队列。
+        // 多张照片（一页写不下连拍两张）走同一次认卷，替身只认参数个数
+        assertThat(judged.results()).extracting(WordResult::verdict)
+                .containsExactly(WordVerdict.CORRECT, WordVerdict.WRONG, WordVerdict.UNCERTAIN);
+        assertThat(judged.results()).extracting(WordResult::word)
+                .containsExactly("天空", "太阳", "冬天");
+        assertThat(judged.visionAvailable()).isTrue();
+    }
+
+    @Test
+    void submitRejectsTooManyPhotos() {
+        finishCustomSession(new DictationWord("天空", null));
+
+        // 一页写不下分两页、正反四张封顶：第五张被拒，边界在服务端守
+        assertThatThrownBy(() -> dictationService.submit(PARENT, CHILD, photosOf(5)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("最多传4张");
+    }
+
+    @Test
+    void submitWithoutVisionMarksEverythingUncertain() {
+        finishCustomSession(new DictationWord("天空", null), new DictationWord("太阳", null));
+        stubAllUnknownRecognition(2);
+
+        // 没配视觉、也没传照片：全部标存疑交家长，成绩照样出来，功能不缺
+        DictationView judged = dictationService.submit(PARENT, CHILD, List.of());
+
+        assertThat(judged.results()).extracting(WordResult::verdict)
+                .containsOnly(WordVerdict.UNCERTAIN);
+        assertThat(judged.visionAvailable()).isFalse();
+    }
+
+    @Test
+    void duplicateSubmitIsRejected() {
+        finishCustomSession(new DictationWord("天空", null));
+        stubAllUnknownRecognition(1);
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        // 判过的这场再交被拒：重复交卷带不来任何新信息
+        assertThatThrownBy(() -> dictationService.submit(PARENT, CHILD, List.of()))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("已经判过分");
+    }
+
+    @Test
+    void judgedResultsAndOverridesSurviveRefresh() {
+        finishCustomSession(new DictationWord("天空", null));
+        stubAllUnknownRecognition(1);
+        dictationService.submit(PARENT, CHILD, List.of());
+        dictationService.overrideVerdict(PARENT, CHILD, 0, WordVerdict.CORRECT);
+
+        // 判到一半关页面回来：判分结果与家长改判都挂在会话上，接着改什么都不丢
+        DictationView resumed = dictationService.currentState(PARENT, CHILD);
+        assertThat(resumed.results().get(0).verdict()).isEqualTo(WordVerdict.UNCERTAIN);
+        assertThat(resumed.results().get(0).parentVerdict()).isEqualTo(WordVerdict.CORRECT);
+    }
+
+    @Test
+    void overrideKeepsMachineVerdictUntouched() {
+        finishCustomSession(new DictationWord("天空", null), new DictationWord("太阳", null));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(List.of("天空", "太阳"));
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        // 机器判"对"的第 2 个词，家长对着纸面看出写错了：只点这一个
+        DictationView overridden = dictationService.overrideVerdict(
+                PARENT, CHILD, 1, WordVerdict.WRONG);
+
+        // 双轨不改写：家长的结论独立一列，机器判原样留档，成绩取家长优先
+        assertThat(overridden.results().get(1).parentVerdict()).isEqualTo(WordVerdict.WRONG);
+        assertThat(overridden.results().get(1).verdict()).isEqualTo(WordVerdict.CORRECT);
+        assertThat(overridden.results().get(1).effectiveVerdict()).isEqualTo(WordVerdict.WRONG);
+        // 只动了这一个词，别人家的格子没人碰
+        assertThat(overridden.results().get(0).parentVerdict()).isNull();
+    }
+
+    @Test
+    void overrideCanBeCancelledBackToMachineVerdict() {
+        finishCustomSession(new DictationWord("天空", null), new DictationWord("太阳", null));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(List.of("天空", "太阳"));
+        dictationService.submit(PARENT, CHILD, List.of());
+        dictationService.overrideVerdict(PARENT, CHILD, 0, WordVerdict.WRONG);
+
+        // 手滑点错可以收回：verdict 传 null 取消改判，退回机器判
+        DictationView cancelled = dictationService.overrideVerdict(PARENT, CHILD, 0, null);
+
+        assertThat(cancelled.results().get(0).parentVerdict()).isNull();
+        assertThat(cancelled.results().get(0).verdict()).isEqualTo(WordVerdict.CORRECT);
+        assertThat(cancelled.results().get(0).effectiveVerdict()).isEqualTo(WordVerdict.CORRECT);
+    }
+
+    @Test
+    void overrideRejectsBeforeSubmitUncertainAndBadIndex() {
+        finishCustomSession(new DictationWord("天空", null), new DictationWord("太阳", null));
+
+        // 没交卷先改判：没有可改的对象
+        assertThatThrownBy(() -> dictationService.overrideVerdict(PARENT, CHILD, 0, WordVerdict.WRONG))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("还没判分");
+
+        stubAllUnknownRecognition(2);
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        // 存疑是机器"没认出来"的事实结论，家长只判对错，不许把词翻成"我不确定"
+        assertThatThrownBy(() -> dictationService.overrideVerdict(PARENT, CHILD, 0, WordVerdict.UNCERTAIN))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("家长只判对错");
+        // 词序越界：这场只有 2 个词
+        assertThatThrownBy(() -> dictationService.overrideVerdict(PARENT, CHILD, 5, WordVerdict.WRONG))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("词序不对");
+    }
+
+    @Test
+    void restartClearsJudgedResults() {
+        finishCustomSession(new DictationWord("天空", null));
+        stubAllUnknownRecognition(1);
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        DictationView replay = dictationService.restart(PARENT, CHILD);
+
+        // 重听是新一轮：上一轮的判分不再算数，报完重新交
+        assertThat(replay.finished()).isFalse();
+        assertThat(replay.results()).isEmpty();
     }
 }

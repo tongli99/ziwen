@@ -4,9 +4,9 @@
 
 陪娃写作业的 AI 伴读——"字问先生"像爸妈一样耐心。
 
-这是 **LangChain4j 中文入门教程系列的配套项目**：一篇教程 = 一个产品能力 = 一个 git tag，`git checkout` 对应版本即可跟着写。当前版本 **v0.6.1**。
+这是 **LangChain4j 中文入门教程系列的配套项目**：一篇教程 = 一个产品能力 = 一个 git tag，`git checkout` 对应版本即可跟着写。当前版本 **v0.6.2**。
 
-## 当前版本能做什么（v0.6.1）
+## 当前版本能做什么（v0.6.2）
 
 | 能力 | 说明                                                                                                  |
 |---|-----------------------------------------------------------------------------------------------------|
@@ -26,6 +26,8 @@
 | 会听写 | 两种开场：按课听字（生字表）、粘贴词表或拍词表照片自动识别；视觉是可选能力，没配照样手输开考；                                                     |
 | 不断场 | 听写状态机落 Redis：页面倒计时到点自动报词，屏幕显示当前词的拼音（答案报完才全量放出）；刷新页面、重启服务都继续；半场听写不许被新开场悄悄覆盖                          |
 | 会报词 | AI 开口报词（TTS）：每个词报两遍，停顿按每词间隔算好拼进一条 wav，读音放完自动推下一个；语音没配或中途失败，退回拼音 + 倒计时，听写照样走完 |
+| 会判分 | 拍答卷自动判分：写完连拍几张交卷（上限 4 张），视觉模型逐格认字、代码精确比对，每词当场判对/错/存疑，成绩立出；认不出的宁标存疑不硬猜，照片用完即弃不落盘 |
+| 能改判 | 家长改判双轨记录：不服的词点两下改判，家长结论独立成列、机器原判不改写永远留档；视觉没配或挂掉全部标存疑，听写照样判完 |
 
 ## 演进路线
 
@@ -42,8 +44,9 @@
 | v0.5 | 多用户隔离 + 家长注册（记忆键 parentId:childId:windowId、多窗口、轻量认证、儿童信息最小化） | ✅ |
 | v0.5.1 | 多 Agent 路由与任务分解（RouterAgent 分诊、背诗/查字专才、全工具兜底含分诊失败降级）         | ✅ |
 | v0.6 | 听写（上）：视觉模型、词表照片 JSON 防御解析、听写状态机落 Redis             | ✅ |
-| v0.6.1 | 听写（中）：TTS 报词（每词报两遍、停顿拼进 wav、语音没配拼音兜底） | ✅ 当前 |
-| v0.6.2 ~ v0.6.3 | 听写（下/终）：拍照判分复核、错词本 + 词表收藏                           | ⬜ |
+| v0.6.1 | 听写（中）：TTS 报词（每词报两遍、停顿拼进 wav、语音没配拼音兜底） | ✅ |
+| v0.6.2 | 听写（下）：拍照判分 + 家长改判（感知与判断分家、双轨记录、照片即传即弃） | ✅ 当前 |
+| v0.6.3 | 听写（终）：错词本 + 词表收藏 | ⬜ |
 | v0.7 | 评测与幻觉量化                                                      | ⬜ |
 | v0.8 | 一键部署与开源发布                                                    | ⬜ |
 
@@ -59,7 +62,7 @@ export AI_CHAT_MODEL=deepseek-v4-pro
 export AI_EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 export AI_EMBEDDING_API_KEY=sk-xxx
 export AI_EMBEDDING_MODEL=text-embedding-v3
-# 视觉（可选，v0.6 听写拍词表照片识别）：不配就跳过这三行
+# 视觉（可选，v0.6 拍词表认词 / v0.6.2 拍答卷判分）：不配就跳过这三行，判分全标存疑
 export AI_VISION_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 export AI_VISION_API_KEY=sk-xxx
 export AI_VISION_MODEL=qwen4-max
@@ -116,14 +119,16 @@ v0.5 起除注册/登录/注销外全部要求登录：token 放在登录响应�
 | `GET /api/dictation/{childId}` | 当前听写状态（打开听写页先问一句"报到哪了"） |
 | `POST /api/dictation/{childId}/next` | 报下一个词；最后一个词报完，返回全量答案页 |
 | `POST /api/dictation/{childId}/restart` | 重新听一遍：同一场、同一份词表，游标归零从头再报 |
-| DELETE /api/dictation/{childId} | 结束这场：清掉状态回入口 |
+| `DELETE /api/dictation/{childId}` | 结束这场：清掉状态回入口 |
 | `GET /api/dictation/{childId}/audio?index=...&interval=...` | 报词读音：一条烘焙好停顿的完整 wav，每词报两遍（v0.6.1 新增；语音没配该口降级，页面退拼音 + 倒计时） |
+| `POST /api/dictation/{childId}/submit` | 交卷判分：拍好的答卷照片传上来（multipart 多张 `photos`，上限 4），逐词当场判对/错/存疑；视觉没配或没传照片，全部标存疑照样出成绩 |
+| `POST /api/dictation/{childId}/override` | 家长改判：body `{"wordIndex": 0, "verdict": "WRONG"}`，家长结论独立 parentVerdict 列，机器判不改写；verdict 不传即退回机器判 |
 
 接口调试样例在 [http/](http/) 目录，VSCode 装 REST Client 扩展后，逐条点 Send Request 即可（登录响应脚本把 token 存进变量，同文件内后续请求自动带上）。
 
 ## 技术栈
 
-Java 21 · Spring Boot 3.5 · LangChain4j 1.19 · Redis（对话记忆 + 登录 token + 听写状态） · Qdrant（古诗向量库） · SQLite（生字表 + 用户档案） · 通义千问 embedding / 视觉 / 语音（视觉与语音可选） · Maven。
+Java 21 · Spring Boot 3.5 · LangChain4j 1.19 · Redis（对话记忆 + 登录 token + 听写状态） · Qdrant（古诗向量库） · SQLite（生字表 + 用户档案） · 通义千问 embedding / 视觉（词表认词 + 答卷判分）/ 语音（视觉与语音可选） · Maven。
 
 ## 内容与隐私红线
 
@@ -132,6 +137,7 @@ Java 21 · Spring Boot 3.5 · LangChain4j 1.19 · Redis（对话记忆 + 登录 
 - 古诗只收录作者去世满 50 年的作品原文（题、作者、朝代、原文、年级课序），释义赏析由模型运行时生成、不落库；课文全文、课本注释、插图、朗读音频一律不入库
 - 生字表（字 → 课 → 页）对着自家课本人工录入，不从任何 APP / 网站爬取
 - 注册主体是家长，不收集儿童个人信息（娃档案只有一个昵称）
+- 听写照片即传即弃：词表与答卷照片判完即弃、不落盘，娃的笔迹不留服务器
 - 自部署定位：`docker compose` 一键起依赖，不承担运营责任
 
 ## License
