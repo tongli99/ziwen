@@ -16,10 +16,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
+import com.tong.ziwen.auth.model.ParentAccountRepository;
 import com.tong.ziwen.auth.service.AccountService;
 import com.tong.ziwen.common.exception.BizException;
 import com.tong.ziwen.ai.dto.ChatWindow;
 import com.tong.ziwen.ai.dto.ChildProfile;
+import com.tong.ziwen.ai.dto.DictationWord;
+import com.tong.ziwen.ai.model.ChatWindowRepository;
+import com.tong.ziwen.ai.model.ChildRepository;
+import com.tong.ziwen.ai.model.DictationLogRepository;
+import com.tong.ziwen.ai.model.MistakeRepository;
 
 /**
  * 娃档案与聊天窗口的业务层测试：跑在内存 SQLite 上，执行仓库里同一份 schema.sql。
@@ -27,11 +33,14 @@ import com.tong.ziwen.ai.dto.ChildProfile;
  *
  * <p>本类的主题就是"谁和谁永不相见"——sessionId 的隔离与归属校验全被覆盖：
  * 跨家庭串号在 sessionIdOf 一处拦死，同娃两个窗口、家庭内两个娃
- * 键互不相同。</p>
+ * 键互不相同。删娃的级联也在这里：窗口行、错词行、听写记录（v0.6.3）跟着娃走，
+ * 一个事务里清干净。</p>
  */
 class UserServiceTest {
 
     private AccountService accountService;
+    private MistakeService mistakeService;
+    private DictationLogRepository dictationLogRepository;
     private UserService userService;
 
     @BeforeEach
@@ -42,8 +51,13 @@ class UserServiceTest {
         ScriptUtils.executeSqlScript(connection,
                 new EncodedResource(new ClassPathResource("schema.sql"), StandardCharsets.UTF_8));
         JdbcTemplate jdbcTemplate = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-        accountService = new AccountService(jdbcTemplate);
-        userService = new UserService(jdbcTemplate);
+        accountService = new AccountService(new ParentAccountRepository(jdbcTemplate));
+        MistakeRepository mistakeRepository = new MistakeRepository(jdbcTemplate);
+        mistakeService = new MistakeService(mistakeRepository);
+        dictationLogRepository = new DictationLogRepository(jdbcTemplate);
+        userService = new UserService(new ChildRepository(jdbcTemplate),
+                new ChatWindowRepository(jdbcTemplate), mistakeRepository,
+                dictationLogRepository);
     }
 
     @Test
@@ -205,5 +219,20 @@ class UserServiceTest {
         ChildProfile second = userService.createChild(parentId, "小宝");
 
         assertThat(second.id()).isGreaterThan(first.id());
+    }
+
+    @Test
+    void deleteChildCascadesMistakeRows() {
+        // 错词行与听写记录挂在娃名下（v0.6.3）：删娃时与窗口行同一个事务里
+        // 一并清——与 v0.5 的归属链同一个思路，不留一本"没有主人"的本子
+        long parentId = accountService.register("dad", "secret-123").id();
+        ChildProfile child = userService.createChild(parentId, "老大");
+        mistakeService.recordWrong(child.id(), new DictationWord("太阳", "tài yáng"), 2);
+        dictationLogRepository.insert(child.id(), 2, "[]");   // 听写记录跟着娃走
+
+        userService.deleteChild(parentId, child.id());
+
+        assertThat(mistakeService.list(child.id())).isEmpty();
+        assertThat(dictationLogRepository.findAll(child.id())).isEmpty();
     }
 }

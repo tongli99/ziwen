@@ -5,13 +5,19 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tong.ziwen.ai.dto.DictationLogEntry;
 import com.tong.ziwen.ai.dto.DictationState;
 import com.tong.ziwen.ai.dto.DictationView;
 import com.tong.ziwen.ai.dto.DictationWord;
 import com.tong.ziwen.ai.dto.HanziEntry;
+import com.tong.ziwen.ai.dto.MistakeEntry;
 import com.tong.ziwen.ai.dto.VisionPhoto;
 import com.tong.ziwen.ai.dto.WordResult;
 import com.tong.ziwen.ai.dto.WordVerdict;
+import com.tong.ziwen.ai.model.DictationLogRepository;
 import com.tong.ziwen.ai.store.DictationStateStore;
 import com.tong.ziwen.ai.tts.TtsClient;
 import com.tong.ziwen.ai.tts.WavAssembler;
@@ -20,15 +26,19 @@ import com.tong.ziwen.common.exception.BizException;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 听写开场与报词推进、交卷判分与家长改判：两种开场收敛成一份条目清单，
- * 之后页面自动推进；语音可用时读音放完即推下一个（v0.6.1），否则倒计时到点推；
- * 报完最后一个词出答案页，拍答卷交卷当场判分（v0.6.2），家长只点不服的词。
+ * 听写开场与报词推进、交卷判分与家长改判：两种开场（按课听字 / 家长词表）收敛成
+ * 一份条目清单，错词本勾选重听、听写记录重听也走家长词表那条口，之后页面自动推进；
+ * 语音可用时读音放完即推下一个（v0.6.1），否则倒计时到点推；
+ * 报完最后一个词出答案页，拍答卷交卷当场判分（v0.6.2），家长点不确定的词。
+ * 听写记录（v0.6.3）：哪天、哪份词表，家长之后可以照它反复听。
+ * 判分与改判的那一刻顺手结算错词本（v0.6.3）：判错入册、在册答对出错词本，
+ * 存疑的等家长落定；外加错词本的查看与移出。
  */
 @Service
 @RequiredArgsConstructor
 public class DictationService {
 
-    /** 家长词表开场时的占位课序：不按课，进度页显示"家长词表"而不是"第0课"。 */
+    /** 家长词表开场时的占位课序：不按课，进度页显示“家长词表”而不是“第0课”。 */
     private static final int NO_LESSON = 0;
 
     /** 每词间隔的服务端边界（毫秒）：前端给的秒数是习惯值，边界在这守，越界夹紧。 */
@@ -45,6 +55,9 @@ public class DictationService {
     private final TtsClient ttsClient;
     private final VisionService visionService;
     private final DictationJudge dictationJudge;
+    private final MistakeService mistakeService;
+    private final DictationLogRepository dictationLogRepository;
+    private final ObjectMapper objectMapper;
 
     /**
      * 按课听字：从生字表取该课全部生字建条目（带拼音）。
@@ -113,7 +126,28 @@ public class DictationService {
             }
             stateStore.save(parentId, childId, state);
         }
+        // 开场成功即记一条听写记录：哪天、哪份词表，占座被拒的没听、不记
+        dictationLogRepository.insert(childId, lessonNo, wordsJsonOf(words));
         return viewOf(state);
+    }
+
+    /** 词快照编成 JSON 存进听写记录：重听照它原样再开一场。 */
+    private String wordsJsonOf(List<DictationWord> words) {
+        try {
+            return objectMapper.writeValueAsString(words);
+        } catch (JsonProcessingException e) {
+            throw new BizException("这场词表没存进听写记录，检查一下词表再开始");
+        }
+    }
+
+    /** 词快照的 JSON 解回词表：行是自己写的，解析不出（手改库）返回空表由列表过滤。 */
+    private List<DictationWord> parseWords(String wordsJson) {
+        try {
+            return objectMapper.readValue(wordsJson,
+                    new TypeReference<List<DictationWord>>() { });
+        } catch (JsonProcessingException e) {
+            return List.of();
+        }
     }
 
     /** 当前状态投影：没有听写（没开始过 / 已结束清掉）返回 null，前端据此渲染入口页。 */
@@ -218,6 +252,9 @@ public class DictationService {
         List<String> recognizedTexts = visionService.recognizeAnswerSheet(
                 photos, expectedTexts);
         state.setResults(dictationJudge.judge(state.getWords(), recognizedTexts));
+        // 判分那一刻即结算：判错入册、在册判对出本，存疑的等家长落定——
+        // 不存在“交卷后批处理”的中间态，中途放弃也已入册
+        settleAll(childId, state);
         stateStore.save(parentId, childId, state);
         return viewOf(state);
     }
@@ -245,9 +282,70 @@ public class DictationService {
         }
         WordResult previous = results.get(wordIndex);
         results.set(wordIndex, new WordResult(previous.word(), previous.recognized(),
-                previous.verdict(), parentVerdict));
+                previous.verdict(), parentVerdict, previous.settledVerdict()));
+        // 重结算跟着最终结论走：错改对入册、对改错出本；结算状态也一并归位
+        settleWord(childId, state, wordIndex);
         stateStore.save(parentId, childId, state);
         return viewOf(state);
+    }
+
+    /** 交卷结算：机器给出结论的当场全结（判错入册、在册答对出本），存疑的留给家长落定时。 */
+    private void settleAll(long childId, DictationState state) {
+        for (int index = 0; index < state.getResults().size(); index++) {
+            settleWord(childId, state, index);
+        }
+    }
+
+    /**
+     * 按这一个词的最终结论结算错词本：结论是错，入册刷错次；结论是对，在册的出本
+     * 
+     * <p>结论与上一次结算相同时不动账——家长把同一个结论再点一遍、点了又
+     * 取消再点回同一个，账上都只有一笔。存疑没有结论可结算，结算状态原地
+     * 留着，家长下次点对/错时才有"上次结到哪"可对照。取消改判也是一次
+     * 结算机会：结论绕回机器判或存疑时按那个结论走，账跟着最终结论对齐。</p>
+     */
+    private void settleWord(long childId, DictationState state, int wordIndex) {
+        WordResult result = state.getResults().get(wordIndex);
+        WordVerdict finalVerdict = result.effectiveVerdict();
+        if (finalVerdict == result.settledVerdict()) {
+            return;
+        }
+        if (finalVerdict == WordVerdict.WRONG) {
+            mistakeService.recordWrong(childId, state.getWords().get(wordIndex),
+                    state.getLessonNo());
+        } else if (finalVerdict == WordVerdict.CORRECT) {
+            mistakeService.removeIfBooked(childId, result.word());
+        }
+        if (finalVerdict != WordVerdict.UNCERTAIN) {
+            state.getResults().set(wordIndex, new WordResult(result.word(),
+                    result.recognized(), result.verdict(), result.parentVerdict(),
+                    finalVerdict));
+        }
+    }
+
+    /** 错词本列表：最近错的排最前。什么时候重听永远家长定，本子只管记录，不催不扰。 */
+    public List<MistakeEntry> listMistakes(long parentId, long childId) {
+        userService.requireOwnedChild(parentId, childId);
+        return mistakeService.list(childId);
+    }
+
+    /**
+     * 听写记录列表：哪天听的是哪份词表，最近开的排最前。词快照原样带出，
+     * 家长挑一条"重听"照它再开一场；解析不出词的坏行直接滤掉，不打扰家长。
+     */
+    public List<DictationLogEntry> listLogs(long parentId, long childId) {
+        userService.requireOwnedChild(parentId, childId);
+        return dictationLogRepository.findAll(childId).stream()
+                .map(row -> new DictationLogEntry(row.id(), row.startedAt(),
+                        row.lessonNo(), parseWords(row.words())))
+                .filter(entry -> !entry.words().isEmpty())
+                .toList();
+    }
+
+    /** 从错词本移出：家长对着本子点"已掌握了"。 */
+    public void removeMistake(long parentId, long childId, String hanzi) {
+        userService.requireOwnedChild(parentId, childId);
+        mistakeService.remove(childId, hanzi);
     }
 
     private DictationState requireState(long parentId, long childId) {

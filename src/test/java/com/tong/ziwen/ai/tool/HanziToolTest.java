@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
+import com.tong.ziwen.ai.model.HanziRepository;
 import com.tong.ziwen.ai.service.HanziService;
 
 /**
@@ -33,8 +34,8 @@ class HanziToolTest {
                 new EncodedResource(new ClassPathResource("schema.sql"), StandardCharsets.UTF_8));
         ScriptUtils.executeSqlScript(connection,
                 new EncodedResource(new ClassPathResource("data.sql"), StandardCharsets.UTF_8));
-        hanziTool = new HanziTool(new HanziService(
-                new JdbcTemplate(new SingleConnectionDataSource(connection, true))));
+        hanziTool = new HanziTool(new HanziService(new HanziRepository(
+                new JdbcTemplate(new SingleConnectionDataSource(connection, true)))));
     }
 
     @Test

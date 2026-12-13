@@ -96,6 +96,34 @@
     }
     .mark.correct.active { border-color: #6b8e4e; background: #e8f0de; color: #3d5226; font-weight: 600; }
     .mark.wrong.active { border-color: #c0664f; background: #f6e3dc; color: #8f4634; font-weight: 600; }
+    /* 错词本（v0.6.3）：最近错的排最前，勾选重听——什么时候考家长定 */
+    .mistake {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+      border: 1px solid #e5dcc9; border-radius: 10px; background: #fdfbf6; margin-bottom: 8px;
+    }
+    .mistake input[type='checkbox'] { width: 16px; height: 16px; cursor: pointer; }
+    .mistake .word { min-width: 88px; }
+    .mistake .word b { display: block; font-size: 20px; color: #4a3b2a; }
+    .mistake .word em { display: block; font-style: normal; font-size: 12px; color: #9a8f80; }
+    .mistake .meta { flex: 1; min-width: 0; font-size: 13px; color: #9a8f80; }
+    .mistake .mastered {
+      padding: 8px 14px; border: 1px solid #ddd2c2; border-radius: 8px;
+      background: #fff; font-size: 14px; color: #6b5d49; cursor: pointer;
+    }
+    /* 听写记录（v0.6.3）：按天倒着排，重听照快照原样再开一场 */
+    .log {
+      display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+      border: 1px solid #e5dcc9; border-radius: 10px; background: #fdfbf6; margin-bottom: 8px;
+    }
+    .log-meta { font-size: 13px; color: #9a8f80; white-space: nowrap; }
+    .log-words {
+      flex: 1; min-width: 0; font-size: 14px; color: #4a3b2a;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .log .replay {
+      padding: 8px 14px; border: 1px solid #ddd2c2; border-radius: 8px;
+      background: #fff; font-size: 14px; color: #6b5d49; cursor: pointer;
+    }
     /* 暂存的照片：拍一张挂一张，凑齐几页再一起判 */
     .staged { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
     .shot { position: relative; }
@@ -135,6 +163,19 @@
     <p class="tip">听写生字表里录过的课——预习、复习用。</p>
     <div id="lessons" class="lessons"></div>
     <button id="startByLesson" class="primary" type="button" disabled>按这课听写</button>
+
+    <hr class="divider">
+    <h2>错词本</h2>
+    <p class="tip">判错的词自动收进来；什么时候重听家长定——勾几个重听几个，场上答对就出本。</p>
+    <div id="mistakeList"></div>
+    <p class="tip" id="mistakeEmpty" hidden>还没有错词。听写判分时错过的词会自动收进来。</p>
+    <button id="replayMistakes" class="primary" type="button" disabled>重听勾选的词</button>
+
+    <hr class="divider">
+    <h2>听写记录</h2>
+    <p class="tip">每天听了什么都在这；想再听一遍哪天的，照原样再开一场。</p>
+    <div id="logList"></div>
+    <p class="tip" id="logEmpty" hidden>还没开过听写。</p>
   </section>
 
   <!-- 报词：拼音大字 + 读音或倒计时自动推进；报完切答案页 -->
@@ -183,7 +224,7 @@
       <h2>判分结果</h2>
       <p class="tip" id="judgeSummary"></p>
       <div id="verdictList"></div>
-      <p class="tip">觉得判得不对就点"对/错"改判；存疑的是机器没认出来的，对着纸面点一下。再点一下同一个取消改判，家长判过的格子带"家长改"标记。</p>
+      <p class="tip">觉得判得不对就点"对/错"改判；存疑的是机器没认出来的，对着纸面点一下。再点一下同一个取消改判，家长判过的格子带"家长改"标记。判错的词已自动进错词本（存疑的点了才进），本子挂在开场页下方。</p>
       <!-- 点名去处：这场占着页面（改判可续），不点破家长不知道下一场从哪儿开 -->
       <button id="endJudgedSession" class="primary" type="button">结束这场，回开场页</button>
     </div>
@@ -224,6 +265,13 @@
   const submitJudgeButton = document.getElementById('submitJudge');
   const submitNoPhotoButton = document.getElementById('submitNoPhoto');
   const endJudgedSessionButton = document.getElementById('endJudgedSession');
+  const mistakeListBox = document.getElementById('mistakeList');
+  const mistakeEmptyTip = document.getElementById('mistakeEmpty');
+  const logListBox = document.getElementById('logList');
+  const logEmptyTip = document.getElementById('logEmpty');
+  const replayMistakesButton = document.getElementById('replayMistakes');
+  const checkedHanzi = new Set();   // 勾选的错词：行重渲染也保留勾选，换娃才清
+  let currentMistakes = [];         // 最近一次拉到的本子：重听时从勾选里取词
 
   // ===== 应用状态：一切以服务端 view 为准，页面刷新后从它恢复 =====
   let children = [];
@@ -298,6 +346,9 @@
     selectedLesson = null;
     startByLessonButton.disabled = true;
     await refreshState();
+    checkedHanzi.clear();   // 勾选跟着本子走，换娃一并清
+    await loadMistakes();   // 错词本按娃隔离：换娃就换一本
+    await loadLogs();       // 听写记录同理：换娃就换一本
     renderLessons();
   });
 
@@ -623,6 +674,123 @@
     }
   }
 
+  // ===== 错词本（v0.6.3）：判错的词自动进来，最近错的排最前 =====
+  async function loadMistakes() {
+    if (selectedChildId == null) return;
+    let mistakes;
+    try {
+      mistakes = await api('/api/dictation/' + selectedChildId + '/mistakes');
+    } catch (error) {
+      if (error.message !== '请先登录') alert(error.message);
+      return;
+    }
+    currentMistakes = mistakes;
+    mistakeEmptyTip.hidden = mistakes.length > 0;
+    updateReplayButton();
+    mistakeListBox.innerHTML = '';
+    for (const entry of mistakes) {
+      const row = document.createElement('div');
+      row.className = 'mistake';
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = checkedHanzi.has(entry.hanzi);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) checkedHanzi.add(entry.hanzi);
+        else checkedHanzi.delete(entry.hanzi);
+        updateReplayButton();
+      });
+
+      const wordBox = document.createElement('div');
+      wordBox.className = 'word';
+      const hanzi = document.createElement('b');
+      hanzi.textContent = entry.hanzi;
+      const pinyin = document.createElement('em');
+      pinyin.textContent = entry.pinyin || '';   // 家长词表的词可能没拼音
+      wordBox.append(hanzi, pinyin);
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      // 时间列同形"yyyy-MM-dd HH:mm:ss"，日期段就是前 10 个字符
+      const lastWrongDate = entry.lastWrongAt.slice(0, 10);
+      meta.textContent = '错 ' + entry.wrongCount + ' 次 · ' + lessonLabel(entry.lessonNo)
+          + ' · 最近错 ' + lastWrongDate;
+
+      const masteredButton = document.createElement('button');
+      masteredButton.type = 'button';
+      masteredButton.className = 'mastered';
+      masteredButton.textContent = '已掌握';
+      masteredButton.title = '从错词本移出，不再安排复习';
+      masteredButton.addEventListener('click', async () => {
+        try {
+          // 汉字在 URL 路径里：encodeURIComponent 编码后再拼，别让浏览器裸塞
+          await api('/api/dictation/' + selectedChildId + '/mistakes/'
+              + encodeURIComponent(entry.hanzi), { method: 'DELETE' });
+          checkedHanzi.delete(entry.hanzi);   // 移出的词不再算勾选
+          loadMistakes();
+        } catch (error) {
+          alert(error.message);
+        }
+      });
+
+      row.append(checkbox, wordBox, meta, masteredButton);
+      mistakeListBox.appendChild(row);
+    }
+  }
+
+  // 勾选数驱动重听按钮：勾几个重听几个，什么时候考还是家长看着办
+  function updateReplayButton() {
+    replayMistakesButton.disabled = checkedHanzi.size === 0;
+    replayMistakesButton.textContent = checkedHanzi.size > 0
+        ? '重听勾选的（' + checkedHanzi.size + ' 个）' : '重听勾选的词';
+  }
+
+  // ===== 听写记录（v0.6.3）：哪天听的是哪份词表，最近开的排最前 =====
+  async function loadLogs() {
+    if (selectedChildId == null) return;
+    let logs;
+    try {
+      logs = await api('/api/dictation/' + selectedChildId + '/logs');
+    } catch (error) {
+      if (error.message !== '请先登录') alert(error.message);
+      return;
+    }
+    logEmptyTip.hidden = logs.length > 0;
+    logListBox.innerHTML = '';
+    for (const entry of logs) {
+      const row = document.createElement('div');
+      row.className = 'log';
+
+      const meta = document.createElement('div');
+      meta.className = 'log-meta';
+      // 时间列同形"yyyy-MM-dd HH:mm:ss"，日期段就是前 10 个字符
+      meta.textContent = entry.startedAt.slice(0, 10) + ' ' + lessonLabel(entry.lessonNo);
+
+      const words = document.createElement('div');
+      words.className = 'log-words';
+      words.textContent = entry.words.map((word) => word.text).join(' ');
+
+      const replayButton = document.createElement('button');
+      replayButton.type = 'button';
+      replayButton.className = 'replay';
+      replayButton.textContent = '重听';
+      replayButton.addEventListener('click', async () => {
+        // 记录里的词快照就是一份家长词表：照它原样再开一场
+        try {
+          state = await jsonPost('/api/dictation/' + selectedChildId + '/start-custom',
+              { words: entry.words });
+          render();
+        } catch (error) {
+          alert(error.message);
+          refreshState();
+        }
+      });
+
+      row.append(meta, words, replayButton);
+      logListBox.appendChild(row);
+    }
+  }
+
   // ===== 倒计时：到点自动报下一个，家长不再手点 =====
   function stopCountdown() {
     if (playTimer != null) {
@@ -799,13 +967,14 @@
       await api('/api/dictation/' + selectedChildId, { method: 'DELETE' });
       state = null;
       render();         // 状态清掉，入口页回来，可开新一场
+      await loadMistakes();   // 回开场页：错词本刷新一遍，判错的词看得到去处
     } catch (error) {
       alert(error.message);
       refreshState();   // 结束没成：状态还在服务端，界面摆回进行中、倒计时接着走
     }
   });
 
-  // ===== 两种开场 =====
+  // ===== 三种开场 =====
   startByLessonButton.addEventListener('click', async () => {
     if (selectedLesson == null || selectedChildId == null) return;
     try {
@@ -838,6 +1007,26 @@
     }
   });
 
+  replayMistakesButton.addEventListener('click', async () => {
+    if (selectedChildId == null || replayMistakesButton.disabled) return;
+    // 勾选的错词就是一份家长词表，走同一条链：词带本子里的拼音，
+    // 空拼音的（家长词表的词）开场前要过模型补齐，等待得有交代
+    const words = currentMistakes
+        .filter((entry) => checkedHanzi.has(entry.hanzi))
+        .map((entry) => ({ text: entry.hanzi, pinyin: entry.pinyin || null }));
+    replayMistakesButton.disabled = true;
+    replayMistakesButton.textContent = '正在标注拼音…';
+    try {
+      state = await jsonPost('/api/dictation/' + selectedChildId + '/start-custom', { words });
+      render();
+    } catch (error) {
+      alert(error.message);
+      refreshState();
+    } finally {
+      loadMistakes();   // 开成或被拒：本子重新拉一遍，按钮按勾选归位
+    }
+  });
+
   // ===== 答案页：重新听一遍 / 结束这场 =====
   replayButton.addEventListener('click', async () => {
     try {
@@ -853,6 +1042,8 @@
       await api('/api/dictation/' + selectedChildId, { method: 'DELETE' });
       state = null;
       render();
+      await loadMistakes();   // 判过的词可能刚进本：回开场页刷新错词本
+      await loadLogs();     // 这场开场时已记一条：回开场页刷新听写记录
     } catch (error) {
       alert(error.message);
     }
@@ -899,6 +1090,8 @@
       childPicker.value = String(selectedChildId);
       renderLessons();
       await refreshState();
+      await loadMistakes();
+      await loadLogs();
     } catch (error) {
       if (error.message !== '请先登录') toLogin(error.message);
     }

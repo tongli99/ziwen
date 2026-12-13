@@ -65,3 +65,36 @@ CREATE TABLE IF NOT EXISTS chat_window (
 );
 
 CREATE INDEX IF NOT EXISTS idx_chat_window_child ON chat_window (child_id);
+
+-- 错词本（v0.6.3 起）：判错的词自动入册的记错清单，一个娃一本，
+-- 隔离复用 v0.5 的归属链（childId），删娃时由 UserService 级联清理。
+-- 只记"错了多少次、最近什么时候错的"：什么时候重听家长看着本子定，
+-- 勾选开一场；在册的词判对即出本，"已掌握"留给家长手动移出
+CREATE TABLE IF NOT EXISTS dictation_mistake (
+    child_id  INTEGER NOT NULL,
+    -- 判错的词：按课听字是单字，家长词表开场可能是词语，整词入册
+    hanzi     TEXT    NOT NULL,
+    -- 拼音可能落空串（家长词表的词拼音没补上）、课序落 0（家长词表开场）：
+    -- 列 NOT NULL、用占位值不放约束，新老库都不用迁移
+    pinyin    TEXT    NOT NULL,
+    lesson_no INTEGER NOT NULL,
+    wrong_count   INTEGER NOT NULL,
+    -- 时间列与 datetime('now') 同形（yyyy-MM-dd HH:mm:ss）：同一列内格式一致，
+    -- 按字符串排序即按时间排序；写入全走 Java 同一只本地钟
+    last_wrong_at TEXT    NOT NULL,
+    -- (child_id, hanzi) 即唯一索引：一个娃的同一个词只有一行
+    PRIMARY KEY (child_id, hanzi)
+);
+
+-- 听写记录（v0.6.3 起）：每开一场记一条快照——哪天、听的是哪份词表。
+-- 家长从这里翻出任意一天的内容重听，判分结算照常走错词本
+CREATE TABLE IF NOT EXISTS dictation_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    child_id INTEGER NOT NULL,
+    -- 开场那一刻：时间列与 datetime('now') 同形，按字符串排序即按时间排序
+    started_at TEXT NOT NULL,
+    -- 课序 0 = 家长词表开场（错词本勾选重听也走它），进度页显示"家长词表"
+    lesson_no INTEGER NOT NULL,
+    -- 这一场的词快照（JSON 数组，连拼音一起）：重听照它原样再开一场
+    words TEXT NOT NULL
+);

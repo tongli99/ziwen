@@ -22,7 +22,8 @@ public class DictationJudge {
 
     /**
      * 逐词判分：认出的字与词表一致判对，不一致判错，没认出来判存疑。
-     * 家长列（parentVerdict）一律从 null 起步：机器先把能给的结论当场全给。
+     * 家长列（parentVerdict）与结算列（settledVerdict）都从 null 起步：
+     * 机器先把能给的结论当场全给，结算发生在判分之后的挂点处。
      */
     public List<WordResult> judge(List<DictationWord> words, List<String> recognizedTexts) {
         List<WordResult> results = new ArrayList<>(words.size());
@@ -33,7 +34,7 @@ public class DictationJudge {
                     : recognized.equals(words.get(i).text())
                             ? WordVerdict.CORRECT
                             : WordVerdict.WRONG;
-            results.add(new WordResult(words.get(i).text(), recognized, verdict, null));
+            results.add(new WordResult(words.get(i).text(), recognized, verdict, null, null));
         }
         return results;
     }

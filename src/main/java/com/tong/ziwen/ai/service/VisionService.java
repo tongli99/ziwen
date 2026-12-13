@@ -34,9 +34,17 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class VisionService {
 
-    /** 读超时给足：认一整页照片比一次普通对话慢，15 秒内不回就放弃走人工。 */
+    /** 连接 3 秒：纯握手，慢握手说明链路有问题，早放弃早降级。 */
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(15);
+
+    /**
+     * 读超时 60 秒，从最初的 15 秒放宽而来。视觉推理是慢功夫，多张照片认一份
+     * 答卷常要二三十秒；而且这个端点会把响应头先发出来、模型答案（响应体）
+     * 压后——等响应体那一下的空读同样记在读超时的账上，15 秒经常掐在半路，
+     * 整场白白交家长。60 秒对齐对话模型那边 langchain4j 的默认读超时，
+     * 超过这个数才认输走人工。
+     */
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
 
     /**
      * 词表 OCR 提示词
@@ -105,7 +113,7 @@ public class VisionService {
                     List.of(new VisionPhoto(imageBytes, contentType)));
             return WordlistParsing.parseWordList(content);
         } catch (Exception e) {
-            log.warn("视觉模型认词表失败，家长手动输入：{}", e.getMessage());
+            log.warn("视觉模型认词表失败，家长手动输入", e);
             return List.of();
         }
     }
@@ -131,7 +139,7 @@ public class VisionService {
             String content = request(prompt, photos);
             return AnswerSheetParsing.parseAndAlign(content, expectedTexts.size());
         } catch (Exception e) {
-            log.warn("视觉模型认答卷失败，这场全部交家长：{}", e.getMessage());
+            log.warn("视觉模型认答卷失败，这场全部交家长", e);
             return allUnknown;
         }
     }
@@ -167,6 +175,9 @@ public class VisionService {
      * 因为有的 OpenAI 兼容端点（通义 compatible-mode 碰到过）把响应标成 {@code application/octet-stream}，
      * 如果RestClient 按响应的 Content-Type 挑转换器，Jackson 只认 JSON 类型，
      * 标错类型直接抛 "Error while extracting response"。模型明明答了，我们拿不到。
+     * 注意这句文案不止一个来路：拿 byte[] 躲开了转换器挑类型，躲不开读超时——
+     * 读超时掐在读响应体半路时 Spring 同样包成这句（类型与 Content-Type 只是
+     * 先解析出来的两个词），此时要看异常 cause 才知道是被超时掐的还是真断流。
      */
     private String request(String prompt, List<VisionPhoto> photos) throws Exception {
         AiProperties.Vision vision = properties.getVision();

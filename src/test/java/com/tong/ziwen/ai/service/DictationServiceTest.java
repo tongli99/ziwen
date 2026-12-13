@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -20,6 +21,8 @@ import java.util.OptionalDouble;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.EncodedResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,11 +30,16 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 import com.tong.ziwen.ai.dto.DictationState;
+import com.tong.ziwen.ai.dto.DictationLogEntry;
 import com.tong.ziwen.ai.dto.DictationView;
 import com.tong.ziwen.ai.dto.DictationWord;
+import com.tong.ziwen.ai.dto.MistakeEntry;
 import com.tong.ziwen.ai.dto.VisionPhoto;
 import com.tong.ziwen.ai.dto.WordResult;
 import com.tong.ziwen.ai.dto.WordVerdict;
+import com.tong.ziwen.ai.model.HanziRepository;
+import com.tong.ziwen.ai.model.DictationLogRepository;
+import com.tong.ziwen.ai.model.MistakeRepository;
 import com.tong.ziwen.ai.store.DictationStateStore;
 import com.tong.ziwen.ai.tts.TestWavs;
 import com.tong.ziwen.ai.tts.TtsClient;
@@ -49,6 +57,10 @@ import com.tong.ziwen.common.exception.BizException;
  * next 置 finished、投影放出全量答案页。交卷判分测"机器默认、人工例外"：
  * 认出什么判什么、认不出的标存疑当场出成绩；家长改判独立一列不改写机器判；
  * 判分结果挂会话，刷新回来接着改；重复交卷被拒。</p>
+ *
+ * <p>错词本结算（v0.6.3）也在这里验：判分那一刻入册/出本、改判跟着最终
+ * 结论重结算、结论不变不重复记账、中途放弃已在册。错词本跑真 SQLite
+ * （判分结果在会话里、账在表里，两边都真才验得出"结算那一刻"）。</p>
  */
 class DictationServiceTest {
 
@@ -108,6 +120,9 @@ class DictationServiceTest {
     private UserService userService;
     private PinyinFiller pinyinFiller;
     private VisionService visionService;
+    private MistakeService mistakeService;
+    private DictationLogRepository dictationLogRepository;
+    private ObjectMapper objectMapper;
     private DictationService dictationService;
 
     @BeforeEach
@@ -120,7 +135,7 @@ class DictationServiceTest {
         JdbcTemplate jdbcTemplate =
                 new JdbcTemplate(new SingleConnectionDataSource(connection, true));
 
-        hanziService = new HanziService(jdbcTemplate);
+        hanziService = new HanziService(new HanziRepository(jdbcTemplate));
         userService = mock(UserService.class); // 归属校验替身：门禁行为在 UserServiceTest 里测
         pinyinFiller = mock(PinyinFiller.class);
         // 拼音补全也走替身、原样透传：补全的解析防御在 PinyinFillerTest 里测，
@@ -130,11 +145,17 @@ class DictationServiceTest {
         // 视觉替身默认"没配置"（available=false）：投影如实带出，
         // 交卷判分走"全部存疑"的降级路，状态机测试不真发请求
         visionService = mock(VisionService.class);
+        // 错词本跑真 SQLite：结算的账要真的记下来才验得出（同一份 schema）
+        mistakeService = new MistakeService(new MistakeRepository(jdbcTemplate));
+        // 听写记录同一套真库：开场记快照、列表读回来，两边都真才验得出
+        dictationLogRepository = new DictationLogRepository(jdbcTemplate);
+        objectMapper = new ObjectMapper();
 
         dictationService = new DictationService(
                 hanziService, userService, new MapDictationStateStore(),
                 pinyinFiller, new FakeTtsClient(true, false),
-                visionService, new DictationJudge());
+                visionService, new DictationJudge(), mistakeService,
+                dictationLogRepository, objectMapper);
     }
 
     @Test
@@ -366,7 +387,8 @@ class DictationServiceTest {
         DictationService noTts = new DictationService(
                 hanziService, userService, new MapDictationStateStore(),
                 pinyinFiller, new FakeTtsClient(false, false),
-                visionService, new DictationJudge());
+                visionService, new DictationJudge(), mistakeService,
+                dictationLogRepository, objectMapper);
 
         DictationView view = noTts.startByLesson(PARENT, CHILD, 2);
         assertThat(view.audioAvailable()).isFalse();
@@ -383,7 +405,8 @@ class DictationServiceTest {
         DictationService flaky = new DictationService(
                 hanziService, userService, new MapDictationStateStore(),
                 pinyinFiller, new FakeTtsClient(true, true),
-                visionService, new DictationJudge());
+                visionService, new DictationJudge(), mistakeService,
+                dictationLogRepository, objectMapper);
         flaky.startByLesson(PARENT, CHILD, 2);
 
         assertThatThrownBy(() -> flaky.wordAudio(PARENT, CHILD, 0, 4000))
@@ -564,5 +587,161 @@ class DictationServiceTest {
         // 重听是新一轮：上一轮的判分不再算数，报完重新交
         assertThat(replay.finished()).isFalse();
         assertThat(replay.results()).isEmpty();
+    }
+
+    // ===== 错词本结算（v0.6.3）：判分那一刻入册/推迟，改判跟着最终结论走 =====
+
+    /** 从错词本里按词取条目，顺手断言它在册。 */
+    private MistakeEntry bookedEntry(String hanzi) {
+        return mistakeService.list(CHILD).stream()
+                .filter(entry -> entry.hanzi().equals(hanzi))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(hanzi + " 不在错词本里，应该在"));
+    }
+
+    @Test
+    void submitBooksWrongWordsOnTheSpotAndLeavesUncertainUnsettled() {
+        finishCustomSession(new DictationWord("天空", "tiān kōng"),
+                new DictationWord("太阳", "tài yáng"),
+                new DictationWord("冬天", "dōng tiān"));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(Arrays.asList("天空", "大阳", null));
+
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        // 判分那一刻结算：机器判错的当场入册，
+        // 判对的没进过本子不用管，存疑的没结论、等家长落定
+        List<MistakeEntry> book = mistakeService.list(CHILD);
+        assertThat(book).extracting(MistakeEntry::hanzi).containsExactly("太阳");
+        assertThat(bookedEntry("太阳").lessonNo()).isZero();   // 家长词表开场，课序落 0
+        assertThat(bookedEntry("太阳").wrongCount()).isEqualTo(1);
+    }
+
+    @Test
+    void correctAnswerOnLaterRoundUnbooksTheWord() {
+        finishCustomSession(new DictationWord("太阳", "tài yáng"));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(Arrays.asList("大阳"));   // 第一场写错：入册
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        dictationService.end(PARENT, CHILD);   // 对完答案，开新的一场
+        finishCustomSession(new DictationWord("太阳", "tài yáng"));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(List.of("太阳"));   // 重听这场写对了
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        // 在册的答对即出本：刚考对了就是过关证据，本子不再留它
+        assertThat(mistakeService.list(CHILD)).isEmpty();
+    }
+
+    @Test
+    void overrideResettlesTowardsFinalVerdict() {
+        finishCustomSession(new DictationWord("天空", "tiān kōng"),
+                new DictationWord("太阳", "tài yáng"),
+                new DictationWord("冬天", "dōng tiān"));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(Arrays.asList("天空", "太阳", null));
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        // 对改错：机器判对、家长对着纸面看出写错了——入册
+        dictationService.overrideVerdict(PARENT, CHILD, 1, WordVerdict.WRONG);
+        assertThat(bookedEntry("太阳").wrongCount()).isEqualTo(1);
+
+        // 存疑落定：机器没认出来、家长点了错——入册
+        dictationService.overrideVerdict(PARENT, CHILD, 2, WordVerdict.WRONG);
+        // 错改对：家长再看一眼，“冬天”其实写对了——出本
+        dictationService.overrideVerdict(PARENT, CHILD, 2, WordVerdict.CORRECT);
+
+        assertThat(mistakeService.list(CHILD)).extracting(MistakeEntry::hanzi)
+                .containsExactly("太阳");
+        // 判对又没被家长动过的“天空”：从没错过，始终不在册
+    }
+
+    @Test
+    void parentReaffirmingMachineWrongDoesNotDoubleBook() {
+        finishCustomSession(new DictationWord("太阳", null));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(Arrays.asList("大阳"));
+        dictationService.submit(PARENT, CHILD, List.of());   // 机器判错：已入册
+
+        // 家长又点了一遍"错"（结论没变）：不重复记账
+        dictationService.overrideVerdict(PARENT, CHILD, 0, WordVerdict.WRONG);
+
+        assertThat(bookedEntry("太阳").wrongCount()).isEqualTo(1);
+    }
+
+    @Test
+    void cancelledThenRepeatedVerdictDoesNotSettleTwice() {
+        finishCustomSession(new DictationWord("冬天", null));
+        stubAllUnknownRecognition(1);   // 机器没认出来：存疑，先不动账
+        dictationService.submit(PARENT, CHILD, List.of());
+        assertThat(mistakeService.list(CHILD)).isEmpty();
+
+        dictationService.overrideVerdict(PARENT, CHILD, 0, WordVerdict.WRONG);   // 落定：入册
+        dictationService.overrideVerdict(PARENT, CHILD, 0, null);               // 取消：存疑没有账可退
+        dictationService.overrideVerdict(PARENT, CHILD, 0, WordVerdict.WRONG);  // 再点错：结论没变
+
+        // 绕了一圈回到同一结论：账上仍然只有一笔
+        MistakeEntry entry = bookedEntry("冬天");
+        assertThat(entry.wrongCount()).isEqualTo(1);
+    }
+
+    @Test
+    void bookedWordsSurviveRestartAndAbort() {
+        // 验收例：判错入册后重听、中途结束这场——已判错的词已在册，
+        // 结算发生在判分那一刻，不跟着会话走
+        finishCustomSession(new DictationWord("太阳", null));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(Arrays.asList("大阳"));
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        dictationService.restart(PARENT, CHILD);
+        dictationService.end(PARENT, CHILD);   // "中途结束"背后就是清状态
+
+        assertThat(mistakeService.list(CHILD)).hasSize(1);
+    }
+
+    @Test
+    void wrongAgainAfterRestartAccumulates() {
+        finishCustomSession(new DictationWord("太阳", null));
+        when(visionService.recognizeAnswerSheet(anyList(), anyList()))
+                .thenReturn(Arrays.asList("大阳"));
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        // 重听再判：新一轮的结算状态从"还没结算"重新起步，真的又错一次就再记一笔
+        dictationService.restart(PARENT, CHILD);
+        dictationService.next(PARENT, CHILD);   // 单词表报一个就完场
+        dictationService.submit(PARENT, CHILD, List.of());
+
+        assertThat(bookedEntry("太阳").wrongCount()).isEqualTo(2);
+    }
+
+    // ===== 听写记录（v0.6.3）：哪天听的是哪份词表，家长照它反复听 =====
+
+    @Test
+    void sessionStartLogsTheSnapshotWithPinyin() {
+        dictationService.startByLesson(PARENT, CHILD, 2);
+
+        List<DictationLogEntry> logs = dictationService.listLogs(PARENT, CHILD);
+        // 按课开场记一条：哪天、第几课、那一场的词快照（连拼音一起）
+        assertThat(logs).hasSize(1);
+        assertThat(logs.get(0).startedAt()).startsWith(LocalDate.now().toString());
+        assertThat(logs.get(0).lessonNo()).isEqualTo(2);
+        assertThat(logs.get(0).words()).hasSize(14);   // 第 2 课录了 14 个字
+        assertThat(logs.get(0).words().get(0).pinyin()).isNotBlank();
+    }
+
+    @Test
+    void logsListMostRecentSessionFirst() {
+        finishCustomSession(new DictationWord("太阳", "tài yáng"));
+        dictationService.end(PARENT, CHILD);
+        dictationService.startByLesson(PARENT, CHILD, 2);
+
+        List<DictationLogEntry> logs = dictationService.listLogs(PARENT, CHILD);
+        assertThat(logs).hasSize(2);
+        assertThat(logs.get(0).lessonNo()).isEqualTo(2);   // 后开的排最前
+        assertThat(logs.get(1).lessonNo()).isZero();        // 家长词表开场课序落 0
+        assertThat(logs.get(1).words()).extracting(DictationWord::text)
+                .containsExactly("太阳");
     }
 }

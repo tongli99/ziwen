@@ -17,6 +17,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 import com.tong.ziwen.auth.model.ParentAccount;
+import com.tong.ziwen.auth.model.ParentAccountRepository;
 import com.tong.ziwen.common.exception.BizException;
 
 /**
@@ -36,8 +37,8 @@ class AccountServiceTest {
         Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:");
         ScriptUtils.executeSqlScript(connection,
                 new EncodedResource(new ClassPathResource("schema.sql"), StandardCharsets.UTF_8));
-        accountService = new AccountService(
-                new JdbcTemplate(new SingleConnectionDataSource(connection, true)));
+        accountService = new AccountService(new ParentAccountRepository(
+                new JdbcTemplate(new SingleConnectionDataSource(connection, true))));
     }
 
     @Test

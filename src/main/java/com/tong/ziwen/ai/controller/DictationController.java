@@ -22,6 +22,8 @@ import com.tong.ziwen.ai.request.DictationOverrideRequest;
 import com.tong.ziwen.ai.request.DictationStartRequest;
 import com.tong.ziwen.ai.dto.DictationView;
 import com.tong.ziwen.ai.dto.DictationWord;
+import com.tong.ziwen.ai.dto.DictationLogEntry;
+import com.tong.ziwen.ai.dto.MistakeEntry;
 import com.tong.ziwen.ai.dto.VisionPhoto;
 import com.tong.ziwen.ai.service.DictationService;
 import com.tong.ziwen.ai.service.HanziService;
@@ -34,9 +36,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 听写接口：两种开场（按课听字 / 家长词表）→ 报词推进到完场出答案页 →
- * 拍答卷交卷判分 → 结果页家长改判，"重新听"再来一轮、"结束"清场回入口；
- * 外加断线恢复的"问一句当前状态"和词表照片识别（无状态的 OCR 口，连拼音一起认）。
+ * 听写接口：两种开场（按课听字 / 家长词表，错词本勾选重听也走 start-custom）→
+ * 报词推进到完场出答案页 → 拍答卷交卷判分 → 结果页家长改判，“重新听”再来一轮、
+ * “结束”清场回入口；外加错词本的查看与移出（v0.6.3 起）、断线恢复的
+ * “问一句当前状态”和词表照片识别（无状态的 OCR 口，连拼音一起认）。
  *
  * <p>家长 id 一律取自登录态（{@code @RequestAttribute}），娃 id 沿娃→家长 归属链校验
  * 归属校验在服务层入口统一做。</p>
@@ -161,6 +164,36 @@ public class DictationController {
             @Valid @RequestBody DictationOverrideRequest request) {
         return Response.ok(dictationService.overrideVerdict(
                 parentId, childId, request.getWordIndex(), request.getVerdict()));
+    }
+
+    /** 错词本（v0.6.3 起）：判错的词自动入册、在册答对出本，最近错的排最前。 */
+    @GetMapping("/{childId}/mistakes")
+    public Response<List<MistakeEntry>> mistakes(
+            @RequestAttribute(AuthAttributes.PARENT_ID) long parentId,
+            @PathVariable long childId) {
+        return Response.ok(dictationService.listMistakes(parentId, childId));
+    }
+
+    /** 听写记录（v0.6.3 起）：哪天听的是哪份词表，最近开的排最前，家长照它重听。 */
+    @GetMapping("/{childId}/logs")
+    public Response<List<DictationLogEntry>> logs(
+            @RequestAttribute(AuthAttributes.PARENT_ID) long parentId,
+            @PathVariable long childId) {
+        return Response.ok(dictationService.listLogs(parentId, childId));
+    }
+
+    /**
+     * 移出错词本：家长对着本子点"已掌握了"。
+     * 词在 URL 路径里，中文必须编码（前端 encodeURIComponent处理），
+     * 服务端拿到的已是解码后的原文。
+     */
+    @DeleteMapping("/{childId}/mistakes/{hanzi}")
+    public Response<Void> removeMistake(
+            @RequestAttribute(AuthAttributes.PARENT_ID) long parentId,
+            @PathVariable long childId,
+            @PathVariable String hanzi) {
+        dictationService.removeMistake(parentId, childId, hanzi);
+        return Response.ok(null);
     }
 
     /**

@@ -18,6 +18,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.core.io.support.EncodedResource;
 
 import com.tong.ziwen.ai.dto.HanziEntry;
+import com.tong.ziwen.ai.model.HanziRepository;
 
 /**
  * 生字表查询测试：跑在内存 SQLite 上，执行的是仓库里同一份 schema.sql / data.sql，
@@ -36,8 +37,8 @@ class HanziServiceTest {
                 new EncodedResource(new ClassPathResource("schema.sql"), StandardCharsets.UTF_8));
         ScriptUtils.executeSqlScript(connection,
                 new EncodedResource(new ClassPathResource("data.sql"), StandardCharsets.UTF_8));
-        hanziService = new HanziService(
-                new JdbcTemplate(new SingleConnectionDataSource(connection, true)));
+        hanziService = new HanziService(new HanziRepository(
+                new JdbcTemplate(new SingleConnectionDataSource(connection, true))));
     }
 
     @Test
