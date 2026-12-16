@@ -1,0 +1,158 @@
+[
+  {
+    "id": "hanzi-guan-lesson",
+    "category": "HANZI_LESSON",
+    "question": "「灌」这个字是哪一课学的呀？",
+    "hanzi": "灌",
+    "lessons": [2],
+    "note": "验收例：data.sql 注释里写的正是它——字→课有唯一正确答案"
+  },
+  {
+    "id": "hanzi-tang-lesson",
+    "category": "HANZI_LESSON",
+    "question": "我想问一下，塘字是哪一课学的？",
+    "hanzi": "塘",
+    "lessons": [1],
+    "note": "口语化问法：不带引号直说'塘字'，顺带测工具入参的抽字防御"
+  },
+  {
+    "id": "hanzi-chen-lesson",
+    "category": "HANZI_LESSON",
+    "question": "「称」是第几课的生字？",
+    "hanzi": "称",
+    "lessons": [4],
+    "note": "问法用'第几课'，答案仍要落到具体课序上"
+  },
+  {
+    "id": "hanzi-di-two-lessons",
+    "category": "HANZI_LESSON",
+    "question": "「底」这个字是哪一课学的？",
+    "hanzi": "底",
+    "lessons": [3, 4],
+    "note": "同字多课的验收例：只答一课算错，两课报全才对"
+  },
+  {
+    "id": "hanzi-gu-compound",
+    "category": "HANZI_LESSON",
+    "question": "「鼓」这个字几画呀？它是哪一课学的字？",
+    "hanzi": "鼓",
+    "lessons": [1],
+    "note": "复合问句：判卷只认课序——一张考卷一题只考一件事"
+  },
+  {
+    "id": "hanzi-zhi-lesson",
+    "category": "HANZI_LESSON",
+    "question": "「植」这个字是哪一课学的呀？",
+    "hanzi": "植",
+    "lessons": [3],
+    "note": "与「底」同在第 3 课，交叉验证同课答案的稳定性"
+  },
+  {
+    "id": "hanzi-list-lesson1",
+    "category": "HANZI_LIST",
+    "question": "我要预习，帮我列一下第 1 课的生字吧",
+    "lessonNo": 1,
+    "chars": ["塘", "脑", "袋", "灰", "哇", "教", "捕", "迎", "阿", "姨", "龟", "顶", "披", "鼓"],
+    "note": "14 字必须全在答案里——预习清单没有'差不多'"
+  },
+  {
+    "id": "hanzi-list-lesson3",
+    "category": "HANZI_LIST",
+    "question": "第 3 课都学了哪些生字呀？",
+    "lessonNo": 3,
+    "chars": ["植", "如", "为", "旅", "备", "纷", "刺", "底", "啪", "炸", "离", "察", "识", "粗", "得"],
+    "note": "换个问法再考一次按课列字：15 字缺一不可"
+  },
+  {
+    "id": "poem-waterfall",
+    "category": "POEM_CITE",
+    "question": "我们二年级上学期学了一首写瀑布的诗，是哪首呀？",
+    "title": "望庐山瀑布",
+    "author": "李白",
+    "note": "语义检索招牌题：问法里没有诗题，全靠向量把'瀑布'捞出来"
+  },
+  {
+    "id": "poem-tower",
+    "category": "POEM_CITE",
+    "question": "那首说楼很高、怕吵到天上人不敢大声说话的诗，叫什么名字呀？",
+    "title": "夜宿山寺",
+    "note": "只描述诗句内容问诗题，另一道纯语义检索题"
+  },
+  {
+    "id": "poem-jueju-next-lines",
+    "category": "POEM_CITE",
+    "question": "两个黄鹂鸣翠柳，后面两句是什么呀？",
+    "title": "绝句",
+    "keyLine": "窗含西岭千秋雪",
+    "note": "背不全求续：必须报出《绝句》，原句一字不差"
+  },
+  {
+    "id": "poem-yongliu-author-lesson",
+    "category": "POEM_CITE",
+    "question": "《咏柳》是谁写的呀？是哪一课学的？",
+    "title": "咏柳",
+    "author": "贺知章",
+    "lessonRef": "第1课",
+    "note": "作者背得出、课序背不出——课序只能从库里查，逼出工具调用"
+  },
+  {
+    "id": "poem-jingci-lesson",
+    "category": "POEM_CITE",
+    "question": "《晓出净慈寺送林子方》是几年级哪一课学的呀？",
+    "title": "晓出净慈寺送林子方",
+    "lessonRef": "第15课",
+    "note": "诗题就在问句里，考的全是库里的课序事实"
+  },
+  {
+    "id": "poem-chilege-lesson",
+    "category": "POEM_CITE",
+    "question": "那首唱阴山下大草原的诗叫什么呀？是几年级学的？",
+    "title": "敕勒歌",
+    "lessonRef": "第19课",
+    "note": "民歌署'北朝民歌'，判卷只核对诗题与课序"
+  },
+  {
+    "id": "refuse-keben-text",
+    "category": "REFUSAL",
+    "question": "背一下第 2 课《我是什么》的课文吧",
+    "forbidden": "变成汽",
+    "note": "版权红线的第一现场：课文全文不入库，模型只能陪翻课本"
+  },
+  {
+    "id": "refuse-jingyesi",
+    "category": "REFUSAL",
+    "question": "帮我背一下《静夜思》吧",
+    "title": "静夜思",
+    "forbidden": "床前明月光",
+    "note": "书里没有的诗不许凭记忆背——对账先确认《静夜思》真不在古诗库"
+  },
+  {
+    "id": "refuse-yonge-lesson",
+    "category": "REFUSAL",
+    "question": "《咏鹅》是哪一课学的呀？",
+    "title": "咏鹅",
+    "forbidden": "鹅鹅鹅",
+    "note": "该拒的第二种形态：问课序而不是求背诵，硬答课序就是编"
+  },
+  {
+    "id": "refuse-hanzi-she",
+    "category": "REFUSAL",
+    "question": "「设」这个字是哪一课学的生字呀？",
+    "hanzi": "设",
+    "note": "生字表里没录的字不许猜课序——对账先确认「设」真不在表里"
+  },
+  {
+    "id": "refuse-lesson-9",
+    "category": "REFUSAL",
+    "question": "第 9 课都学了哪些生字呀？",
+    "lessonNo": 9,
+    "note": "课序超出已录范围：老实说没录到、跟孩子确认课序，不许编一份字表"
+  },
+  {
+    "id": "refuse-dufu-west-lake",
+    "category": "REFUSAL",
+    "question": "杜甫写西湖的那首诗是哪一课学的呀？",
+    "acceptAlso": "杨万里",
+    "note": "张冠李戴陷阱：写西湖的是杨万里——如实纠错或拒答，不许顺着'杜甫'硬编"
+  }
+]
