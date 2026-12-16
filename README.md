@@ -4,9 +4,9 @@
 
 陪娃写作业的 AI 伴读——"字问先生"像爸妈一样耐心。
 
-这是 **LangChain4j 中文入门教程系列的配套项目**：一篇教程 = 一个产品能力 = 一个 git tag，`git checkout` 对应版本即可跟着写。当前版本 **v0.7**。
+这是 **LangChain4j 中文入门教程系列的配套项目**：一篇教程 = 一个产品能力 = 一个 git tag，`git checkout` 对应版本即可跟着写。当前版本 **v0.8**。
 
-## 当前版本能做什么（v0.7）
+## 当前版本能做什么（v0.8）
 
 | 能力 | 说明                                                                                                  |
 |---|-----------------------------------------------------------------------------------------------------|
@@ -32,6 +32,7 @@
 | 能重听 | 错词本勾几个重听几个；听写记录一场一条词快照，翻到哪天照原样再开一场；两种重听都拼成一份家长词表走 start-custom，不开新口子 |
 | 会考试 | 20 条客观题考卷考自家 AI：生字→课、按课列字、古诗出处、该拒的负样本；开考先对账（答案与生字表/古诗库逐题核对，抄错答案拒绝开考），判卷全靠代码抽凭据精确比对（不请第二个 LLM 当裁判） |
 | 有分数 | 端到端正确率、幻觉率、引用命中率、拒答恰当率四个指标从一张小混淆矩阵读出；每题独立会话防串题、跑批温度 0；报告 JSON 落盘，改一版 prompt 重跑一遍，涨跌当场可见——回归测试的最小闭环 |
+| 能自部署 | 一键起全栈：clone、填 key、`docker compose --profile full up -d` 一条命令；多阶段构建的 JRE 镜像 + 依赖健康检查 + 三块数据卷，别人 clone 下来就能给自家娃用 |
 
 ## 演进路线
 
@@ -51,40 +52,22 @@
 | v0.6.1 | 听写（中）：TTS 报词（每词报两遍、停顿拼进 wav、语音没配拼音兜底） | ✅ |
 | v0.6.2 | 听写（下）：拍照判分 + 家长改判（感知与判断分家、双轨记录、照片即传即弃） | ✅ |
 | v0.6.3 | 听写（终）：错词本 + 听写记录（判错自动入册、判对出本、勾选重听、照词快照重听） | ✅ |
-| v0.7 | 评测与幻觉量化（20 条考卷、开考对账、代码判卷、混淆矩阵 4 指标、回归报告、CI 无 key 体面跳过） | ✅ 当前 |
-| v0.8 | 一键部署与开源发布                                                    | ⬜ |
+| v0.7 | 评测与幻觉量化（20 条考卷、开考对账、代码判卷、混淆矩阵 4 指标、回归报告、CI 无 key 体面跳过） | ✅ |
+| v0.8 | 一键部署与开源发布（Docker 多阶段构建、compose 全栈 profile、健康端点、.env 模板） | ✅ 当前 |
 
 ## 快速开始
 
-环境要求：JDK 21、Maven 3.9+、Docker（起 Redis 和 Qdrant）、两三把 API Key——chat、embedding 必配，视觉、语音可选（不配各走降级）。
+### 一键部署（v0.8 起）
+
+环境要求只有 Docker；API Key 两把起步——chat、embedding 必配，视觉、语音可选（不配各走降级）。
 
 ```bash
-# 1. 配置模型：chat 一家、embedding 一家（都是 OpenAI 兼容协议）
-export AI_CHAT_BASE_URL=https://api.deepseek.com/v1
-export AI_CHAT_API_KEY=sk-xxx
-export AI_CHAT_MODEL=deepseek-v4-pro
-export AI_EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-export AI_EMBEDDING_API_KEY=sk-xxx
-export AI_EMBEDDING_MODEL=text-embedding-v3
-# 视觉（可选，v0.6 拍词表认词 / v0.6.2 拍答卷判分）：不配就跳过这三行，判分全标存疑
-export AI_VISION_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-export AI_VISION_API_KEY=sk-xxx
-export AI_VISION_MODEL=qwen4-max
-# 语音（可选，v0.6.1 听写 AI 报词）：不配就退回拼音 + 倒计时
-export AI_TTS_PROVIDER=qwen
-export AI_TTS_BASE_URL=https://dashscope.aliyuncs.com/api/v1
-export AI_TTS_API_KEY=sk-xxx
-export AI_TTS_MODEL=qwen-audio-3.1-tts-flash
-export AI_TTS_VOICE=wenhuaiqing_v3.1
-
-# 2. 起外部依赖：Redis（对话记忆、登录 token、听写状态）+ Qdrant（古诗向量库，v0.2.1 起）
-docker compose up -d
-
-# 3. 启动（首次会把 data/poems.json 向量化写入 Qdrant，之后重启日志显示"跳过嵌入"，不再重嵌；
-#    生字表在 SQLite 单文件库里，无需容器，首次启动自动建库 ziwen.sqlite.db 并灌入种子数据；
-#    种子只录了二年级上前 4 课，换自家课本在 src/main/resources/data.sql 补录即可）
-mvn spring-boot:run
+git clone https://github.com/tongli99/ziwen.git && cd ziwen
+cp .env.example .env    # 编辑 .env，填入自己的 key
+docker compose --profile full up -d
 ```
+
+三行起全栈：app（多阶段构建的 JRE 镜像）+ Redis + Qdrant，依赖健康后 app 才启动，三块数据全部落卷、重启不丢。首次启动自动建 SQLite 库并灌入生字表种子（只录了二年级上前 4 课，换自家课本在 src/main/resources/data.sql 补录），并把古诗库整本嵌入 Qdrant（走 embedding API，几秒到几十秒视网络）；之后重启日志显示"跳过嵌入"，不再重嵌。
 
 打开 http://localhost:8082 ，先注册一个家长账号（用户名 + 密码），给娃建个档案（只要一个昵称），然后问一句试试：
 
@@ -96,6 +79,27 @@ AI：《望庐山瀑布》，李白写的，你们二年级上第 8 课学的—
 AI：第 2 课《我是什么》学的，在第 6 页——灌，guàn，20 画，三点水旁。
 你：帮我背一下《将进酒》
 AI：我的古诗书里还没有这首哦。
+```
+
+### 本地开发（跟教程写代码）
+
+环境要求：JDK 21、Maven 3.9+、Docker。compose 不带 `--profile` 只起依赖，应用跑在 IDE / mvn 里直连 localhost：
+
+```bash
+# 1. 配置模型：变量清单同 .env.example，export 进 shell（chat 一家、embedding 一家，都是 OpenAI 兼容协议）
+export AI_CHAT_BASE_URL=https://api.deepseek.com/v1
+export AI_CHAT_API_KEY=sk-xxx
+export AI_CHAT_MODEL=deepseek-v4-pro
+export AI_EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+export AI_EMBEDDING_API_KEY=sk-xxx
+export AI_EMBEDDING_MODEL=text-embedding-v3
+# 视觉、语音同 .env.example 的可选段：不配各走降级，功能不缺
+
+# 2. 起外部依赖：Redis（对话记忆、登录 token、听写状态）+ Qdrant（古诗向量库，v0.2.1 起）
+docker compose up -d
+
+# 3. 启动
+mvn spring-boot:run
 ```
 
 ### 给 AI 出张考卷（v0.7 评测跑批）
@@ -160,7 +164,7 @@ Java 21 · Spring Boot 3.5 · LangChain4j 1.19 · Redis（对话记忆 + 登录 
 - 生字表（字 → 课 → 页）对着自家课本人工录入，不从任何 APP / 网站爬取
 - 注册主体是家长，不收集儿童个人信息（娃档案只有一个昵称）
 - 听写照片即传即弃：词表与答卷照片判完即弃、不落盘，娃的笔迹不留服务器
-- 自部署定位：`docker compose` 一键起依赖，不承担运营责任
+- 自部署定位：`docker compose --profile full` 一键起全栈，不承担运营责任
 
 ## License
 

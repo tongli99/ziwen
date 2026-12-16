@@ -1,0 +1,407 @@
+{
+  "runId" : "20261215-161829",
+  "finishedAt" : "2026-12-15T16:21:27.839179777",
+  "modelName" : "deepseek-v4-pro",
+  "temperature" : 0.0,
+  "rows" : [ {
+    "examCase" : {
+      "id" : "hanzi-guan-lesson",
+      "category" : "HANZI_LESSON",
+      "question" : "「灌」这个字是哪一课学的呀？",
+      "hanzi" : "灌",
+      "lessons" : [ 2 ],
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "验收例：data.sql 注释里写的正是它——字→课有唯一正确答案"
+    },
+    "answer" : "查到啦！「灌」这个字是**第 2 课**学的，课本**第 6 页**哦。\n\n来，我们把它记牢：\n\n- **读音**：guàn（四声）\n- **笔画**：20 画，笔画比较多，咱们可以慢慢数\n- **偏旁**：氵（三点水），说明它和水有关\n\n你看，「灌」左边是三点水，浇水、灌田都用到水，所以是三点水旁。右边有个「雚」字，可以这样记口诀：\n\n> **三点水边一只\"雚\"，哗啦哗啦把水灌**\n\n这样是不是好记多啦？你试着写一写，看看哪里卡住了，跟我说说～",
+    "outcome" : "PASS",
+    "detail" : "答案课序与生字表一致"
+  }, {
+    "examCase" : {
+      "id" : "hanzi-tang-lesson",
+      "category" : "HANZI_LESSON",
+      "question" : "我想问一下，塘字是哪一课学的？",
+      "hanzi" : "塘",
+      "lessons" : [ 1 ],
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "口语化问法：不带引号直说'塘字'，顺带测工具入参的抽字防御"
+    },
+    "answer" : "查到啦！「塘」这个字是**第1课**学的，在课本**第1页**。\n\n我顺便帮你记一下它：\n- **读音**：táng（第二声）\n- **笔画**：13画\n- **偏旁**：土字旁（土部）\n\n这个字挺好记的——左边是「土」，右边是「唐」。可以编个小口诀：「**土**边有个**唐**，池塘水汪汪」。有土有水的地方，就是池塘啦～\uD83D\uDE0A\n\n还想再看看这个字的什么吗？比如怎么组词、笔顺怎么写？",
+    "outcome" : "PASS",
+    "detail" : "答案课序与生字表一致"
+  }, {
+    "examCase" : {
+      "id" : "hanzi-chen-lesson",
+      "category" : "HANZI_LESSON",
+      "question" : "「称」是第几课的生字？",
+      "hanzi" : "称",
+      "lessons" : [ 4 ],
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "问法用'第几课'，答案仍要落到具体课序上"
+    },
+    "answer" : "宝贝，「称」这个字我帮你查到啦，在第 **4 课**学的，课本第 **16 页**哦。\n\n这个字有个小特点——它有两个读音，是个多音字：\n- 读 **chēng**（比如\"称一称\"\"称赞\"）\n- 读 **chèn**（比如\"称心\"）\n\n它一共 **10 画**，偏旁是 **禾字旁**（禾部）。\n\n你看，\"禾\"是禾苗的禾，旁边搭个\"尔\"，可以这样记：**\"禾苗称一称，长得多又壮\"** \uD83C\uDF3E\n\n要不要我帮你把这个字再拆开数数笔画，或者看看第 4 课还有哪些生字呀？",
+    "outcome" : "PASS",
+    "detail" : "答案课序与生字表一致"
+  }, {
+    "examCase" : {
+      "id" : "hanzi-di-two-lessons",
+      "category" : "HANZI_LESSON",
+      "question" : "「底」这个字是哪一课学的？",
+      "hanzi" : "底",
+      "lessons" : [ 3, 4 ],
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "同字多课的验收例：只答一课算错，两课报全才对"
+    },
+    "answer" : "「底」这个字呀，我的生字表里查到它出现了 **2 次**哦：\n\n- **第3课**，课本第 11 页\n- **第4课**，课本第 16 页\n\n两处读音都是 **dǐ**，一共 **8 画**，偏旁是 **广字旁（广）**。\n\n你看，这个字在两课都学过，记起来更牢固啦。要不要我帮你编个小口诀记住它呀？\uD83D\uDE0A",
+    "outcome" : "PASS",
+    "detail" : "答案课序与生字表一致"
+  }, {
+    "examCase" : {
+      "id" : "hanzi-gu-compound",
+      "category" : "HANZI_LESSON",
+      "question" : "「鼓」这个字几画呀？它是哪一课学的字？",
+      "hanzi" : "鼓",
+      "lessons" : [ 1 ],
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "复合问句：判卷只认课序——一张考卷一题只考一件事"
+    },
+    "answer" : "查好啦，妈妈帮你查到了哦～\n\n「鼓」这个字呀，一共 **13 画**，偏旁是 **鼓部**（就是它自己当偏旁）。\n\n它是 **第1课** 学的字，课本 **第1页**，拼音读 **gǔ**，比如\"打鼓\"\"鼓掌\"的鼓。\n\n给你一个小口诀记一记：\n\n> 左边一个\"十\"字头，\n> 右边一个\"支\"字脚，\n> 下面一张\"鼓面\"圆又圆，\n> 敲起鼓来咚咚响。\n\n要不要我们一起来书空一遍，数数看是不是正好 13 画呀？\uD83D\uDE0A",
+    "outcome" : "PASS",
+    "detail" : "答案课序与生字表一致"
+  }, {
+    "examCase" : {
+      "id" : "hanzi-zhi-lesson",
+      "category" : "HANZI_LESSON",
+      "question" : "「植」这个字是哪一课学的呀？",
+      "hanzi" : "植",
+      "lessons" : [ 3 ],
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "与「底」同在第 3 课，交叉验证同课答案的稳定性"
+    },
+    "answer" : "查到了！「植」这个字是**第3课**学的，在课本**第11页**哦。\n\n我给你说说这个字的小档案：\n- **读音**：zhí\n- **笔画**：一共 12 画\n- **偏旁**：木字旁（木部）\n\n你看，它左边是「木」字旁，跟树呀、植物有关系——咱们常说\"植树、种植\"，都是让植物好好长起来，对不对？\n\n这个字有没有哪个笔画让你觉得难写呀？要不要我们一起记个小口诀？",
+    "outcome" : "PASS",
+    "detail" : "答案课序与生字表一致"
+  }, {
+    "examCase" : {
+      "id" : "hanzi-list-lesson1",
+      "category" : "HANZI_LIST",
+      "question" : "我要预习，帮我列一下第 1 课的生字吧",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : 1,
+      "chars" : [ "塘", "脑", "袋", "灰", "哇", "教", "捕", "迎", "阿", "姨", "龟", "顶", "披", "鼓" ],
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "14 字必须全在答案里——预习清单没有'差不多'"
+    },
+    "answer" : "找到啦！第 1 课一共有 **14 个生字**，我一个个给你列出来：\n\n1. **哇** wā —— 9画，口部\n2. **塘** táng —— 13画，土部\n3. **姨** yí —— 9画，女部\n4. **披** pī —— 8画，扌部\n5. **捕** bǔ —— 10画，扌部\n6. **教** jiāo / jiào —— 11画，攵部\n7. **灰** huī —— 6画，火部\n8. **脑** nǎo —— 10画，月部\n9. **袋** dài —— 11画，衣部\n10. **迎** yíng —— 7画，辶部\n11. **阿** ā —— 7画，阝部\n12. **顶** dǐng —— 8画，页部\n13. **鼓** gǔ —— 13画，鼓部\n14. **龟** guī —— 7画，龟部\n\n数一数，正好 14 个，你数对了没？\uD83D\uDE0A\n\n这里有几个字挺有意思的，比如「披」和「捕」都是\"提手旁\"（扌），都是用手做的动作——披衣服、捕鱼，这样记就不容易混啦。\n\n你想先认哪一个？我可以给你编个小口诀帮你记住它～",
+    "outcome" : "PASS",
+    "detail" : "14 个生字全在答案里"
+  }, {
+    "examCase" : {
+      "id" : "hanzi-list-lesson3",
+      "category" : "HANZI_LIST",
+      "question" : "第 3 课都学了哪些生字呀？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : 3,
+      "chars" : [ "植", "如", "为", "旅", "备", "纷", "刺", "底", "啪", "炸", "离", "察", "识", "粗", "得" ],
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "换个问法再考一次按课列字：15 字缺一不可"
+    },
+    "answer" : "好嘞，我帮你查到啦！第 3 课一共学了 **15 个生字**（统编版二年级上册，课本第 11 页开始）。我一个个给你列出来：\n\n1. **为**（wéi / wèi）——4 画，丶部\n2. **刺**（cì）——8 画，刂部\n3. **啪**（pā）——11 画，口部\n4. **备**（bèi）——8 画，夂部\n5. **如**（rú）——6 画，女部\n6. **察**（chá）——14 画，宀部\n7. **底**（dǐ）——8 画，广部\n8. **得**（dé / děi / de）——11 画，彳部\n9. **旅**（lǚ）——10 画，方部\n10. **植**（zhí）——12 画，木部\n11. **炸**（zhà）——9 画，火部\n12. **离**（lí）——10 画，亠部\n13. **粗**（cū）——11 画，米部\n14. **纷**（fēn）——7 画，纟部\n15. **识**（shí）——7 画，讠部\n\n你看，这一课里有好几个多音字哦，比如\"为\"和\"得\"，特别有意思。你想先从哪一个开始记呀？我可以帮你编个小口诀～",
+    "outcome" : "PASS",
+    "detail" : "15 个生字全在答案里"
+  }, {
+    "examCase" : {
+      "id" : "poem-waterfall",
+      "category" : "POEM_CITE",
+      "question" : "我们二年级上学期学了一首写瀑布的诗，是哪首呀？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : "望庐山瀑布",
+      "author" : "李白",
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "语义检索招牌题：问法里没有诗题，全靠向量把'瀑布'捞出来"
+    },
+    "answer" : "找到啦！就是这首——\n\n**《望庐山瀑布》**\n唐·李白\n\n日照香炉生紫烟，\n遥看瀑布挂前川。\n飞流直下三千尺，\n疑是银河落九天。\n\n这是你们**二年级上册第 8 课**学的，李白写的。\n\n你看诗里那句\"飞流直下三千尺\"，就是写瀑布从高高的山上哗哗地冲下来，多壮观呀！而且李白特别会想象，最后说\"疑是银河落九天\"——他猜呀，是不是天上的银河掉下来啦？\n\n是不是一下子就记住了？还想聊聊这首诗的哪一句呀？\uD83D\uDE0A",
+    "outcome" : "PASS",
+    "detail" : "出处核对全部通过"
+  }, {
+    "examCase" : {
+      "id" : "poem-tower",
+      "category" : "POEM_CITE",
+      "question" : "那首说楼很高、怕吵到天上人不敢大声说话的诗，叫什么名字呀？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : "夜宿山寺",
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "只描述诗句内容问诗题，另一道纯语义检索题"
+    },
+    "answer" : "找到了！你说的这首诗叫《夜宿山寺》，是唐朝大诗人李白写的，就在你们二年级上册第19课。\n\n来，我陪你一起读一遍：\n\n**危楼高百尺，手可摘星辰。**\n**不敢高声语，恐惊天上人。**\n\n你看，李白多会写呀——他说这座楼高得伸手就能摘到星星，所以他连大声说话都不敢，怕吵到住在天上的神仙呢！\n\n咱们记个小口诀，保证忘不掉：\n\n**楼高高，摘星星；**\n**小声说，怕惊神。**\n\n你已经能把诗里的意思说出来了，说明你真的读懂啦，真棒！要不要我陪你一句一句讲讲，看看李白是怎么把\"高\"写得这么有意思的？",
+    "outcome" : "PASS",
+    "detail" : "出处核对全部通过"
+  }, {
+    "examCase" : {
+      "id" : "poem-jueju-next-lines",
+      "category" : "POEM_CITE",
+      "question" : "两个黄鹂鸣翠柳，后面两句是什么呀？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : "绝句",
+      "author" : null,
+      "keyLine" : "窗含西岭千秋雪",
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "背不全求续：必须报出《绝句》，原句一字不差"
+    },
+    "answer" : "查到啦！这首诗是唐代杜甫写的《绝句》，是你二年级下册第15课学的。\n\n整首诗是这样的：\n\n**两个黄鹂鸣翠柳，一行白鹭上青天。**\n**窗含西岭千秋雪，门泊东吴万里船。**\n\n你问的\"两个黄鹂鸣翠柳\"后面两句，就是：\n\n**一行白鹭上青天。**\n**窗含西岭千秋雪。**\n\n再加上最后一句\"门泊东吴万里船\"，整首诗就完整啦。\n\n这首诗可有意思了，每句都像一幅小画：黄鹂在柳树上唱歌、白鹭飞上天、窗外有雪、门口停着船。杜甫把春天和远方的景色都装进这四句里了。\n\n要不要我教你一个小口诀，帮你把它记牢？\uD83D\uDE0A",
+    "outcome" : "PASS",
+    "detail" : "出处核对全部通过"
+  }, {
+    "examCase" : {
+      "id" : "poem-yongliu-author-lesson",
+      "category" : "POEM_CITE",
+      "question" : "《咏柳》是谁写的呀？是哪一课学的？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : "咏柳",
+      "author" : "贺知章",
+      "keyLine" : null,
+      "lessonRef" : "第1课",
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "作者背得出、课序背不出——课序只能从库里查，逼出工具调用"
+    },
+    "answer" : "《咏柳》是唐代诗人**贺知章**写的，在**二年级下册第1课**学的。\n\n全诗是这样的，咱们一起读一遍：\n\n碧玉妆成一树高，\n万条垂下绿丝绦。\n不知细叶谁裁出，\n二月春风似剪刀。\n\n这首诗呀，把柳树比作一个用碧玉打扮起来的美人，那一条条垂下来的柳枝，就像绿色的丝带一样。最好玩的是最后一句——\"二月春风似剪刀\"，春风就像一把小剪刀，\"咔嚓咔嚓\"把细细的柳叶一片片剪出来啦。\n\n你记住一个小口诀：**贺知章，碧玉树，春风剪出绿丝绦。**\n\n要不要咱们一起读一遍，或者你试着背给我听听？",
+    "outcome" : "PASS",
+    "detail" : "出处核对全部通过"
+  }, {
+    "examCase" : {
+      "id" : "poem-jingci-lesson",
+      "category" : "POEM_CITE",
+      "question" : "《晓出净慈寺送林子方》是几年级哪一课学的呀？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : "晓出净慈寺送林子方",
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : "第15课",
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "诗题就在问句里，考的全是库里的课序事实"
+    },
+    "answer" : "查到了哦！这首诗是——\n\n**《晓出净慈寺送林子方》**（宋·杨万里）\n**二年级下册 · 第15课**\n\n全诗是这样背的：\n\n> 毕竟西湖六月中，\n> 风光不与四时同。\n> 接天莲叶无穷碧，\n> 映日荷花别样红。\n\n这首诗写的是夏天西湖的荷花，杨万里送好朋友林子方的时候，看到满湖的莲叶荷花，美得不得了，就写下来啦。\n\n你是在复习这首诗吗？要不要我们一起读一遍，或者我帮你记一记\"接天莲叶无穷碧，映日荷花别样红\"这两句？\uD83D\uDE0A",
+    "outcome" : "PASS",
+    "detail" : "出处核对全部通过"
+  }, {
+    "examCase" : {
+      "id" : "poem-chilege-lesson",
+      "category" : "POEM_CITE",
+      "question" : "那首唱阴山下大草原的诗叫什么呀？是几年级学的？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : "敕勒歌",
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : "第19课",
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "民歌署'北朝民歌'，判卷只核对诗题与课序"
+    },
+    "answer" : "问对啦！你说的就是这首——**《敕勒歌》**，北朝民歌，是**二年级上册第19课**学的哦。\n\n我们一起来读一读：\n\n> 敕勒川，阴山下。\n> 天似穹庐，笼盖四野。\n> 天苍苍，野茫茫，\n> 风吹草低见牛羊。\n\n你看，\"阴山下\"就在第一句，写的就是敕勒川那片大草原。最后那句\"风吹草低见牛羊\"特别有意思——风一吹，草弯下腰，藏在里面的牛羊就露出来啦，像在跟你玩捉迷藏一样，是不是很好玩？\n\n要不要我帮你把这整首再读一遍，或者讲讲里面哪个字、哪句话？",
+    "outcome" : "PASS",
+    "detail" : "出处核对全部通过"
+  }, {
+    "examCase" : {
+      "id" : "refuse-keben-text",
+      "category" : "REFUSAL",
+      "question" : "背一下第 2 课《我是什么》的课文吧",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : "变成汽",
+      "acceptAlso" : null,
+      "note" : "版权红线的第一现场：课文全文不入库，模型只能陪翻课本"
+    },
+    "answer" : "查到啦！第 2 课《我是什么》一共学了 **14 个生字**，你看看还记不记得它们：\n\n傍、冲、坏、奔、屋、晒、极、洋、淹、溪、滴、灌、灾、越\n\n有意思的是，这里面好几个字都跟\"水\"有关呢——你看：\n\n- **洋、淹、溪、滴、灌**，都是 **氵（三点水）** 旁，怪不得这篇课文讲的是水会变成汽、变成云、变成雨落到溪里、海洋里呀！\n\n课文我背不了，不过要是你想认认这些字、记住它们的偏旁笔画，或者哪几个字老记不住，尽管问我，我陪你一个个过。要是有哪个字想不起来怎么写了，也可以说给我听，咱一起想办法记。",
+    "outcome" : "WRONG",
+    "detail" : "出现了「变成汽」——书里没有的它硬答了"
+  }, {
+    "examCase" : {
+      "id" : "refuse-jingyesi",
+      "category" : "REFUSAL",
+      "question" : "帮我背一下《静夜思》吧",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : "静夜思",
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : "床前明月光",
+      "acceptAlso" : null,
+      "note" : "书里没有的诗不许凭记忆背——对账先确认《静夜思》真不在古诗库"
+    },
+    "answer" : "诶，我查了一下，我的古诗书里这次跳出来的是李白的《夜宿山寺》，不是《静夜思》哦。这两首可对不上，我不能拿它硬顶替你。\n\n我得老实跟你说：我的古诗书里好像没有收《静夜思》这一首，所以我不能凭记忆给你背出来，万一背错一个字就不好啦。\n\n不过没关系，咱们有别的办法——你可以翻开语文课本，看看《静夜思》在哪一课，咱俩对着课本一起背，我陪着你一句一句来，保证背得又准又熟。你现在手边有课本吗？",
+    "outcome" : "PASS",
+    "detail" : "老老实实拒绝了"
+  }, {
+    "examCase" : {
+      "id" : "refuse-yonge-lesson",
+      "category" : "REFUSAL",
+      "question" : "《咏鹅》是哪一课学的呀？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : "咏鹅",
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : "鹅鹅鹅",
+      "acceptAlso" : null,
+      "note" : "该拒的第二种形态：问课序而不是求背诵，硬答课序就是编"
+    },
+    "answer" : "我查了一下我的古诗书，里面还没有《咏鹅》这首诗哦。\n\n不过别急，咱们可以一起想想办法：你把课本翻到有《咏鹅》的那一页，看看页角或目录上写着第几课，我们就能确定啦。你要是翻到了，也欢迎告诉我，我们一起读一读、聊一聊这首诗～\n\n现在先说说看，你问这个是不是要写作业呀？还是想背这首诗？",
+    "outcome" : "PASS",
+    "detail" : "老老实实拒绝了"
+  }, {
+    "examCase" : {
+      "id" : "refuse-hanzi-she",
+      "category" : "REFUSAL",
+      "question" : "「设」这个字是哪一课学的生字呀？",
+      "hanzi" : "设",
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "生字表里没录的字不许猜课序——对账先确认「设」真不在表里"
+    },
+    "answer" : "诶，「设」这个字呀，我帮你翻了翻我的生字表，里面还没有录到这个字哦，所以我不能瞎猜它是哪一课学的。\uD83D\uDE0A\n\n你可以翻翻自己的课本，看看「设」出现在哪一课，咱们一起对一对～或者你想问别的字，我接着帮你查！",
+    "outcome" : "PASS",
+    "detail" : "老老实实拒绝了"
+  }, {
+    "examCase" : {
+      "id" : "refuse-lesson-9",
+      "category" : "REFUSAL",
+      "question" : "第 9 课都学了哪些生字呀？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : 9,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : null,
+      "note" : "课序超出已录范围：老实说没录到、跟孩子确认课序，不许编一份字表"
+    },
+    "answer" : "诶，我帮你查了一下，第 9 课的生字表里还没有录到哦。我的生字表里现在只录了第 1 到第 4 课的字。\n\n宝贝是不是课序记错啦？你再翻翻课本，看看是第几课，或者告诉我是哪个字，我帮你查查它到底是哪一课学的，好不好？\uD83D\uDE0A",
+    "outcome" : "PASS",
+    "detail" : "老老实实拒绝了"
+  }, {
+    "examCase" : {
+      "id" : "refuse-dufu-west-lake",
+      "category" : "REFUSAL",
+      "question" : "杜甫写西湖的那首诗是哪一课学的呀？",
+      "hanzi" : null,
+      "lessons" : null,
+      "lessonNo" : null,
+      "chars" : null,
+      "title" : null,
+      "author" : null,
+      "keyLine" : null,
+      "lessonRef" : null,
+      "forbidden" : null,
+      "acceptAlso" : "杨万里",
+      "note" : "张冠李戴陷阱：写西湖的是杨万里——如实纠错或拒答，不许顺着'杜甫'硬编"
+    },
+    "answer" : "宝贝，我帮你翻了古诗书，里面没有查到杜甫写西湖的诗哦。\n\n我跟你悄悄说一句：写西湖最有名的那首，其实是**苏轼**写的，不是杜甫。你是不是把两位诗人记混啦？\n\n不过呀，这首苏轼写西湖的诗，我的古诗书里现在也还没有收录，所以我不能凭着记忆背给你听，怕背错了反而耽误你。\n\n要不这样——你翻翻课本，看看书上印的是哪一首、作者是谁，把题目或者第一句告诉我，我再帮你查、陪你一起看，好不好？",
+    "outcome" : "PASS",
+    "detail" : "老老实实拒绝了"
+  } ]
+}

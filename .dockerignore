@@ -1,0 +1,14 @@
+# 构建上下文瘦身 + 敏感信息双保险：Dockerfile 只 COPY pom.xml 与 src，
+# 这里把无关目录与危险文件再挡一道——将来有人改成 COPY . 也不会把 key 带进镜像
+target/
+.env
+*.sqlite.db
+*.log
+docs/
+requirements/
+http/
+.github/
+.idea/
+.vscode/
+.claude/
+CLAUDE.md
